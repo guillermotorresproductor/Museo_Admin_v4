@@ -317,3 +317,22 @@ test("finance follow-up retains only bounded year, never a financial snapshot or
   assert.equal(plan("¿Y en colecciones?",{conversation_context:ctx}).mode,"collections");
   assert.equal(plan("¿Y en colecciones?",{conversation_context:ctx}).financeYear,null);
 });
+
+
+test("finance follow-up answers ONLY verified record coverage, without repeating budget",()=>{
+  const snap={year:2026,record_count:648,income:746300,expense:576790.04,balance:169509.96};
+  for(const question of [
+    "¿Y cuántos registros respaldan ese cálculo?",
+    "¿Cuántas celdas fueron consultadas?"
+  ]){
+    const reply=verifiedAggregateAnswer("finance",question,snap);
+    assert.match(reply.answer,/648 registros presupuestarios de 2026/);
+    assert.match(reply.answer,/finance_records y finance_budget_lines/);
+    assert.doesNotMatch(reply.answer,/\$746,300|\$576,790|\$169,509/);
+  }
+  const original=verifiedAggregateAnswer("finance","¿Y cuál es el balance resultante?",snap);
+  assert.match(original.answer,/\$169,509\.96/);
+  assert.throws(()=>verifiedAggregateAnswer("finance","¿Y cuántos registros?",{...snap,record_count:-1}),/UPSTREAM_FAILURE/);
+  assert.equal(verifiedAggregateAnswer("finance","¿Por qué los registros no cuadran?",snap),null);
+  assert.equal(plan("¿Y cuántos registros respaldan ese cálculo?",{conversation_context:{mode:"finance",year:2026}}).mode,"finance");
+});
