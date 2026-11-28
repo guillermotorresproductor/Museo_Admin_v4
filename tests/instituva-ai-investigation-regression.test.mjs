@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import {planNaturalQuery} from "../supabase/functions/instituva-ai-assistant/conversational-plan.ts";
 import {authorizedPayrollDay} from "../supabase/functions/instituva-ai-assistant/payroll-comparison.ts";
 import {explainDayInvestigation} from "../supabase/functions/instituva-ai-assistant/day-investigation.ts";
@@ -76,4 +77,64 @@ test("attendance, schedule and the official payroll day are related without usin
   assert.equal(explained.answer.includes("9000"),false);
   assert.equal(explained.answer.includes("Otra Persona"),false);
   assert.ok(explained.next_steps.length>=2);
+});
+
+test("a later weekday from the chat replaces the previous day sent by the interface",async()=>{
+  const firstQuestion="Solicito los registros del viernes 27 de noviembre de 2026 de Nora Ficticia";
+  const followUp="¿Y qué ocurrió el viernes de la semana pasada?";
+  const first=planNaturalQuery(firstQuestion,{mode:"auto"},now);
+  assert.equal(first.day,"2026-11-27");
+  assert.equal(first.employeeName,"Nora Ficticia");
+  const serverContext={mode:"attendance",employee_name:first.employeeName,day:first.day,purpose:"attendance"};
+  const {JSDOM}=await import("jsdom");
+  const dom=new JSDOM(fs.readFileSync("asistente-ia.html","utf8"),{
+    url:"https://demo.instituva.com/asistente-ia.html?dock=1",runScripts:"outside-only",pretendToBeVisual:true
+  });
+  const w=dom.window;
+  const requests=[];
+  const userId="00000000-0000-4000-8000-0000000000c1";
+  const museum="00000000-0000-4000-8000-0000000000c2";
+  const grants=["attendance.history.read","finance.read","employees.read.all"];
+  try{
+    w.getSupabaseSession=()=>({access_token:"synthetic-never-valid",user:{id:userId}});
+    w.currentPermissions=new Set(grants);
+    w.hasPermission=(permission)=>w.currentPermissions.has(permission);
+    w.supabaseSessionKey="synthetic-ai-session";
+    w.supabaseUrl="https://example.invalid";
+    w.supabasePost=async(path)=>{assert.equal(path,"/rest/v1/rpc/current_user_museum_id");return museum;};
+    w.fetchCurrentSupabasePermissions=async()=>[...grants];
+    w.supabaseAuthHeaders=async()=>({Authorization:"Bearer synthetic-never-valid","Content-Type":"application/json"});
+    w.fetch=async(_url,request)=>{
+      requests.push(JSON.parse(request.body));
+      return {ok:true,status:200,json:async()=>({
+        mode:"attendance",answer:requests.length===1?"Registros del día solicitado.":"Registros del viernes anterior.",
+        sources:["attendance_events","employee_shifts"],evidence:{domain:"attendance"},
+        read_only:true,actions_executed:false,diagnostic_contract:"read_only_v1",
+        conversation_context:serverContext,guide_steps:[]
+      })};
+    };
+    w.eval(fs.readFileSync("js/instituva-ai.js","utf8")+"\nbindInstituvaAi();");
+    const ready=async(predicate)=>{
+      for(let i=0;i<80;i++){if(predicate())return;await new Promise(resolve=>setTimeout(resolve,10));}
+      assert.fail("the assistant form did not become ready");
+    };
+    await ready(()=>w.document.querySelector('[data-ai-form] button[type="submit"]')?.disabled===false);
+    const question=w.document.querySelector('[name="question"]');
+    const form=w.document.querySelector("[data-ai-form]");
+    question.value=firstQuestion;
+    form.dispatchEvent(new w.Event("submit",{bubbles:true,cancelable:true}));
+    await ready(()=>requests.length===1);
+    assert.equal(requests[0].conversation_context,undefined);
+    question.value=followUp;
+    form.dispatchEvent(new w.Event("submit",{bubbles:true,cancelable:true}));
+    await ready(()=>requests.length===2);
+    assert.equal(requests[1].question,followUp);
+    assert.equal(requests[1].mode,"auto");
+    assert.deepEqual(requests[1].conversation_context,serverContext);
+    const planned=planNaturalQuery(requests[1].question,{mode:requests[1].mode,conversation_context:requests[1].conversation_context},now);
+    assert.equal(planned.mode,"attendance");
+    assert.equal(planned.employeeName,"Nora Ficticia");
+    assert.equal(planned.day,"2026-11-20");
+    assert.notEqual(planned.day,requests[1].conversation_context.day);
+  }finally{dom.window.close();}
 });
