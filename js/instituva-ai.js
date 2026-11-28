@@ -318,6 +318,12 @@ function bindInstituvaAi() {
     if(!raw || typeof raw!=="object" || Array.isArray(raw))return null;
     const allowed=["attendance","finance","collections","inventory","assets","schedules","notifications","product","payroll","staff"];
     if(!allowed.includes(raw.mode))return null;
+    if(raw.mode==="finance"){
+      if(Object.keys(raw).some(key=>!["mode","year"].includes(key)))return null;
+      if(raw.year===undefined)return {mode:"finance"};
+      if(!Number.isInteger(raw.year)||raw.year<2020||raw.year>2100)return null;
+      return {mode:"finance",year:raw.year};
+    }
     if(raw.mode==="payroll"){
       if(Object.keys(raw).some(key=>!["mode","employee_name"].includes(key)))return null;
       const name=raw.employee_name;
