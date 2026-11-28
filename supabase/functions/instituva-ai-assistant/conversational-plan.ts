@@ -7,6 +7,9 @@ export type ConversationPlan={
   day:string|null;
   range:{start:string;endExclusive:string}|null;
   financeYear:number|null;
+  purpose:"payroll_comparison"|"attendance"|null;
+  period:{start:string;endExclusive:string}|null;
+  previousPeriod:{start:string;endExclusive:string}|null;
 };
 const normalized=(s:string)=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
 // Clearly external personal requests are never sent to the model or any data-read route.
@@ -32,7 +35,12 @@ const localToday=(now:Date)=>{
  const p=(t:string)=>parts.find(v=>v.type===t)?.value||"";
  return validAttendanceDay(p("year")+"-"+p("month")+"-"+p("day"));
 };
-const safeContext=(v:unknown):{mode:string;employee_name:string;start_day:string;end_day:string;day:string;year:number|null}|null=>{
+const investigationKeys=["employee_name","day","start_day","end_day","purpose","previous_start","previous_end"];
+const boundedPeriod=(start:string,end:string)=>{
+ const count=(Date.parse(end)-Date.parse(start))/86400000;
+ return Number.isInteger(count)&&count>0&&count<=32;
+};
+const safeContext=(v:unknown):{mode:string;employee_name:string;start_day:string;end_day:string;day:string;year:number|null;purpose:"payroll_comparison"|"attendance"|null;previous_start:string;previous_end:string}|null=>{
  if(!v||typeof v!=="object"||Array.isArray(v))return null;
  const c=v as Record<string,unknown>;
  if(typeof c.mode!=="string" || !["attendance","finance","collections","inventory","assets","schedules","notifications","product","payroll","staff"].includes(c.mode))return null;
@@ -41,15 +49,35 @@ const safeContext=(v:unknown):{mode:string;employee_name:string;start_day:string
  if(c.mode==="finance" && c.year!==undefined &&
     (!Number.isInteger(c.year)||(c.year as number)<2020||(c.year as number)>2100))
    return null;
- if(c.mode==="payroll" && Object.keys(c).some(key=>!["mode","employee_name"].includes(key)))return null;
- if(c.mode==="attendance" && Object.keys(c).some(key=>!["mode","employee_name","day","start_day","end_day"].includes(key)))return null;
+ if((c.mode==="payroll" || c.mode==="attendance") && Object.keys(c).some(key=>["mode",...investigationKeys].includes(key)===false))return null;
+ const purpose=c.purpose===undefined||c.purpose===""?null:c.purpose==="payroll_comparison"||c.purpose==="attendance"?c.purpose:null;
+ if(c.purpose!==undefined && c.purpose!=="" && !purpose)return null;
  const name=typeof c.employee_name==="string" && c.employee_name.length<=120 && /^[\p{L}\p{M}.' -]*$/u.test(c.employee_name)?c.employee_name:"";
  const day=typeof c.day==="string"?c.day:"";
  const start=typeof c.start_day==="string"?c.start_day:"";
  const end=typeof c.end_day==="string"?c.end_day:"";
- try{if(day)validAttendanceDay(day);if(start)validAttendanceDay(start);if(end)validAttendanceDay(end);}
+ const previousStart=typeof c.previous_start==="string"?c.previous_start:"";
+ const previousEnd=typeof c.previous_end==="string"?c.previous_end:"";
+ if(Boolean(start)!==Boolean(end) || Boolean(previousStart)!==Boolean(previousEnd))return null;
+ try{
+  if(day)validAttendanceDay(day);if(start)validAttendanceDay(start);if(end)validAttendanceDay(end);
+  if(previousStart)validAttendanceDay(previousStart);if(previousEnd)validAttendanceDay(previousEnd);
+ }
  catch{return null;}
- return {mode:c.mode,employee_name:name,start_day:start,end_day:end,day,year:c.mode==="finance"&&typeof c.year==="number"?c.year:null};
+ if((start&&!boundedPeriod(start,end))||(previousStart&&!boundedPeriod(previousStart,previousEnd)))return null;
+ return {mode:c.mode,employee_name:name,start_day:start,end_day:end,day,purpose,
+  previous_start:previousStart,previous_end:previousEnd,
+  year:c.mode==="finance"&&typeof c.year==="number"?c.year:null};
+};
+const weekdays=["domingo","lunes","martes","miercoles","jueves","viernes","sabado"];
+const weekdayDates=(name:string,start:string,endExclusive:string)=>{
+ const target=weekdays.indexOf(name);
+ const found:string[]=[];
+ for(let time=Date.parse(start+"T00:00:00Z");time<Date.parse(endExclusive+"T00:00:00Z");time+=86400000){
+  const current=new Date(time);
+  if(current.getUTCDay()===target)found.push(current.toISOString().slice(0,10));
+ }
+ return found;
 };
 export function planNaturalQuery(question:string,input:Record<string,unknown>,now=new Date()):ConversationPlan {
  const text=normalized(question);
@@ -76,8 +104,75 @@ export function planNaturalQuery(question:string,input:Record<string,unknown>,no
    /\b(?:corregir|correccion(?:es)?|editar|modificar)\b/.test(text) &&
    /\b(?:ponch\w*|asistencia|marcacion(?:es)?)\b/.test(text);
  const hasSpecificPeriod=/\b(?:hoy|ayer|anteayer|20\d{2}-\d{2}-\d{2}|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b/.test(text);
+ const today=localToday(now);
+ let range:ConversationPlan["range"]=null;
+ let day:string|null=null;
+ const month=months.findIndex(m=>new RegExp("\\b"+m+"\\b").test(text) || (m==="noviembre" && text.split(/\s+/).includes("nov")));
+ const explicitRange=text.match(/\b(?:del|desde el|entre el)\s+(\d{1,2})\s+(?:al|hasta el|y el)\s+(\d{1,2})\b/);
+ const singleDay=text.match(/\b(\d{1,2})\s+de\s+(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre|nov)(?:\s+de\s+(20\d{2}))?\b/);
+ if(month>=0 && explicitRange){
+   const yearMatch=text.match(/\b(20\d{2})\b/);
+   const year=yearMatch?Number(yearMatch[1]):Number(today.slice(0,4));
+   const prefix=String(year)+"-"+String(month+1).padStart(2,"0")+"-";
+   const max=new Date(Date.UTC(year,month+1,0)).getUTCDate();
+   const first=Number(explicitRange[1]);
+   const last=Number(explicitRange[2]);
+   if(first<1||last>max||first>last)throw Error("INVALID_REQUEST");
+   const start=validAttendanceDay(prefix+String(first).padStart(2,"0"));
+   const requestedEnd=nextAttendanceDay(validAttendanceDay(prefix+String(last).padStart(2,"0")));
+   const todayExclusive=nextAttendanceDay(today);
+   if(start>=todayExclusive)throw Error("INVALID_REQUEST");
+   range={start,endExclusive:requestedEnd>todayExclusive?todayExclusive:requestedEnd};
+ }else if(singleDay){
+   const token=singleDay[2]==="nov"?"noviembre":singleDay[2];
+   const monthNumber=months.indexOf(token);
+   const year=singleDay[3]?Number(singleDay[3]):Number(today.slice(0,4));
+   const dayNumber=Number(singleDay[1]);
+   const max=new Date(Date.UTC(year,monthNumber+1,0)).getUTCDate();
+   if(monthNumber<0||dayNumber<1||dayNumber>max)throw Error("INVALID_REQUEST");
+   day=validAttendanceDay(String(year)+"-"+String(monthNumber+1).padStart(2,"0")+"-"+String(dayNumber).padStart(2,"0"));
+ }else if(month>=0){
+   const yearMatch=text.match(/\b(20\d{2})\b/);
+   const year=yearMatch?Number(yearMatch[1]):Number(today.slice(0,4));
+   const prefix=String(year)+"-"+String(month+1).padStart(2,"0")+"-";
+   const max=new Date(Date.UTC(year,month+1,0)).getUTCDate();
+   const start=validAttendanceDay(prefix+"01");
+   const requestedEnd=nextAttendanceDay(validAttendanceDay(prefix+String(max).padStart(2,"0")));
+   const todayExclusive=nextAttendanceDay(today);
+   if(start>=todayExclusive)throw Error("INVALID_REQUEST");
+   range={start,endExclusive:requestedEnd>todayExclusive?todayExclusive:requestedEnd};
+ }else if(context && (context.mode==="attendance" || context.mode==="payroll") && context.start_day && context.end_day &&
+     !/\b(hoy|ayer|fecha|dia\s+\d{1,2})\b/.test(text)){
+   const start=validAttendanceDay(context.start_day);
+   const end=validAttendanceDay(context.end_day);
+   if(boundedPeriod(start,end))range={start,endExclusive:end};
+ }
+ const weekday=text.match(/\b(lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b/);
+ if(!day && weekday && context?.start_day && context.end_day){
+   const previous=/\bsemana\s+pasada\b/.test(text) && context.previous_start && context.previous_end;
+   const start=previous?context.previous_start:context.start_day;
+   const end=previous?context.previous_end:context.end_day;
+   const hits=weekdayDates(weekday[1],start,end);
+   const past=hits.filter(item=>item<=today);
+   if(hits.length>0 && past.length===0)throw Error("INVALID_REQUEST");
+   if(past.length===1)day=past[0];
+ }
+ if(!day){
+   const specific=text.match(/\b(20\d{2}-\d{2}-\d{2})\b/);
+   if(specific)day=validAttendanceDay(specific[1]);
+   else if(/\bayer\b/.test(text))day=validAttendanceDay(new Date(Date.parse(today+"T00:00:00Z")-86400000).toISOString().slice(0,10));
+   else if(/\bhoy\b/.test(text))day=today;
+   else if(context?.day && !range)day=validAttendanceDay(context.day);
+ }
+ if(day && day>today)throw Error("INVALID_REQUEST");
+ if(day)range=null;
+ const weekdayNamed=Boolean(weekday);
+ const incidentFollowup=/\b(?:incidencia|incidente|irregularidad(?:es)?|anomalia(?:s)?)\b/.test(text);
+ const asksForDayRecords=/\b(?:registros?|marcaciones?)\b/.test(text) && (Boolean(day)||weekdayNamed) && !finance && !collections && !inventory;
+ const continuesPrivate=Boolean(context && (context.mode==="attendance" || context.mode==="payroll"));
+ const datedIncident=incidentFollowup && (weekdayNamed || Boolean(day) || hasSpecificPeriod);
  let mode:ConversationPlan["mode"]=explicit==="auto"?
-   ((policyQuestion&&!hasSpecificPeriod)||payrollPolicy?"product":payrollCompare?"payroll":attendance?"attendance":finance?"finance":collections&&inventory?"assets":collections?"collections":inventory?"inventory":schedules?"schedules":notifications?"notifications":staffCount?"staff":context && (isContextualFollowup(text) || (["attendance","payroll"].includes(context.mode) && isEmployeeNameReply(question)))?context.mode as ConversationPlan["mode"]:"product")
+   ((policyQuestion&&!hasSpecificPeriod)||payrollPolicy?"product":payrollCompare?"payroll":attendance||asksForDayRecords||datedIncident||(continuesPrivate && (incidentFollowup || (weekdayNamed && !finance && !collections && !inventory && !staffCount)))?"attendance":finance?"finance":collections&&inventory?"assets":collections?"collections":inventory?"inventory":schedules?"schedules":notifications?"notifications":staffCount?"staff":context && (isContextualFollowup(text) || (["attendance","payroll"].includes(context.mode) && isEmployeeNameReply(question)))?context.mode as ConversationPlan["mode"]:"product")
    :explicit as ConversationPlan["mode"];
  if(/\b(cuanto representa|cuanto cobrar|pago de nomina|salario|tarifa por hora)\b/.test(text) && explicit==="auto" && !payrollCompare)
    mode="product"; // No wage or payroll transaction inference from attendance.
@@ -93,37 +188,9 @@ export function planNaturalQuery(question:string,input:Record<string,unknown>,no
  if(!employeeName && /^[\p{L}\p{M}.' -]{2,120}$/u.test(question.trim()) && question.trim().split(/\s+/).length<=3) employeeName=question.trim();
  if(typeof input.employee_name==="string"&&input.employee_name.trim())employeeName=input.employee_name.trim().slice(0,120);
  if(!employeeName && (context?.mode==="attendance" || context?.mode==="payroll"))employeeName=context.employee_name||null;
- let range:ConversationPlan["range"]=null;
- let day:string|null=null;
- const month=months.findIndex(m=>new RegExp("\\b"+m+"\\b").test(text) || (m==="noviembre" && text.split(/\s+/).includes("nov")));
- if(month>=0){
-   const yearMatch=text.match(/\b(20\d{2})\b/);
-   const year=yearMatch?Number(yearMatch[1]):Number(localToday(now).slice(0,4));
-   const prefix=String(year)+"-"+String(month+1).padStart(2,"0")+"-";
-   const max=new Date(Date.UTC(year,month+1,0)).getUTCDate();
-   const explicitRange=text.match(/\b(?:del|desde el|entre el)\s+(\d{1,2})\s+(?:al|hasta el|y el)\s+(\d{1,2})\b/);
-   const first=explicitRange?Number(explicitRange[1]):1;
-   const last=explicitRange?Number(explicitRange[2]):max;
-   if(first<1||last>max||first>last)throw Error("INVALID_REQUEST");
-   const start=validAttendanceDay(prefix+String(first).padStart(2,"0"));
-   const requestedEnd=nextAttendanceDay(validAttendanceDay(prefix+String(last).padStart(2,"0")));
-   const todayExclusive=nextAttendanceDay(localToday(now));
-   if(start>=todayExclusive)throw Error("INVALID_REQUEST");
-   // The current month is partial: never count future days as missing work.
-   const end=requestedEnd>todayExclusive?todayExclusive:requestedEnd;
-   range={start,endExclusive:end};
- }else if(context?.mode==="attendance"&&context.start_day&&context.end_day&&
-     !/\b(hoy|ayer|fecha|dia\s+\d{1,2})\b/.test(text)){
-    const start=validAttendanceDay(context.start_day);
-    const end=validAttendanceDay(context.end_day);
-    const count=(Date.parse(end)-Date.parse(start))/86400000;
-    if(count>0&&count<=31)range={start,endExclusive:end};
- }
- const specific=text.match(/\b(20\d{2}-\d{2}-\d{2})\b/);
- if(specific)day=validAttendanceDay(specific[1]);
- else if(/\bayer\b/.test(text))day=validAttendanceDay(new Date(Date.parse(localToday(now)+"T00:00:00Z")-86400000).toISOString().slice(0,10));
- else if(/\bhoy\b/.test(text))day=localToday(now);
- else if(context?.day && !range)day=validAttendanceDay(context.day);
- if(day)range=null;
- return {mode,employeeName,day,range,attendanceIntent,financeYear:mode==="finance"?(context?.year??null):null};
+ const carriedPayroll=context?.purpose==="payroll_comparison" || context?.mode==="payroll";
+ const purpose:ConversationPlan["purpose"]=mode==="product"?null:mode==="payroll"||carriedPayroll?"payroll_comparison":mode==="attendance"?"attendance":null;
+ const period=purpose==="payroll_comparison"&&context?.start_day&&context.end_day?{start:context.start_day,endExclusive:context.end_day}:null;
+ const previousPeriod=purpose==="payroll_comparison"&&context?.previous_start&&context.previous_end?{start:context.previous_start,endExclusive:context.previous_end}:null;
+ return {mode,employeeName,day,range,attendanceIntent,financeYear:mode==="finance"?(context?.year??null):null,purpose,period,previousPeriod};
 }
