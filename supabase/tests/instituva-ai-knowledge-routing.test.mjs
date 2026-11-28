@@ -5,7 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {planNaturalQuery,isClearlyExternalQuestion} from "../functions/instituva-ai-assistant/conversational-plan.ts";
 import {formatDiagnosticResponse,parseDiagnosticResponse} from "../functions/instituva-ai-assistant/diagnostic-response.ts";
-import {findProductKnowledge, PRODUCT_KNOWLEDGE} from "../functions/instituva-ai-assistant/product-knowledge.ts";
+import {explainInstitutionalProcedure, findProductKnowledge, PRODUCT_KNOWLEDGE} from "../functions/instituva-ai-assistant/product-knowledge.ts";
 import {findIncidentRunbooks} from "../functions/instituva-ai-assistant/incident-runbooks.ts";
 import {requiredPermissionsForMode,assertTenantRows,assertEmployeeTenantRows,assertActiveMuseumProfile} from "../functions/instituva-ai-assistant/tenant-guard.ts";
 import {comparisonWindows,compareAuthorizedPayroll} from "../functions/instituva-ai-assistant/payroll-comparison.ts";
@@ -18,6 +18,35 @@ const plan=(question, extras={})=>planNaturalQuery(question,{mode:"auto",...extr
 test("general correction permission question uses product knowledge, not private employee rows",()=>{
   assert.equal(plan("¿Por qué Roberto no puede corregir un ponche?").mode,"product");
   assert.equal(plan("¿Quién puede corregir los ponches?").mode,"product");
+});
+test("a general possibility or procedure question uses institutional knowledge",()=>{
+  const samples=[
+    "¿Es posible corregir un ponche histórico cuando existe una jornada abierta posterior?",
+    "¿Puedo corregir un ponche histórico si queda una jornada abierta posterior?",
+    "¿Cómo funciona la conciliación de una factura con un cheque?",
+    "¿Cuál es el procedimiento cuando una asignación presupuestaria se solapa?",
+    "¿Cómo funciona el historial de una pieza?"
+  ];
+  for(const question of samples){
+    const result=plan(question);
+    assert.equal(result.mode,"product",question);
+    assert.equal(result.institutional,true,question);
+    assert.equal(result.procedure,false,question);
+    assert.equal(result.employeeName,null,question);
+    assert.equal(result.day,null,question);
+  }
+  const attendance=explainInstitutionalProcedure(samples[0]);
+  assert.ok(attendance);
+  assert.match(attendance.text,/jornada abierta posterior/i);
+  assert.doesNotMatch(attendance.text,/de qué empleado|indica el nombre/i);
+  const mixed=plan("¿Se puede corregir el ponche de Ana hoy?");
+  assert.equal(mixed.mode,"attendance");
+  assert.equal(mixed.procedure,true);
+  assert.equal(mixed.employeeName,"Ana");
+  assert.equal(mixed.day,"2026-11-26");
+  const budget=plan("¿Cuál es el presupuesto de finanzas?");
+  assert.equal(budget.mode,"finance");
+  assert.equal(budget.institutional,false);
 });
 test("date-scoped attendance issue still uses guarded attendance path",()=>{
   assert.equal(plan("¿Por qué Roberto no puede corregir el ponche de ayer?").mode,"attendance");

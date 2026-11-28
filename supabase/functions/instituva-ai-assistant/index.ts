@@ -1,6 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders } from "../_shared/security.ts";
-import { findProductKnowledge } from "./product-knowledge.ts";
+import { explainInstitutionalProcedure, findProductKnowledge } from "./product-knowledge.ts";
 import { findIncidentRunbooks } from "./incident-runbooks.ts";
 import { requiredPermissionsForMode, assertActiveMuseumProfile, assertTenantRows, assertEmployeeTenantRows } from "./tenant-guard.ts";
 import { validAttendanceDay, nextAttendanceDay } from "./attendance-day.ts";
@@ -76,12 +76,27 @@ Deno.serve(async (req: Request) => {
     const question=clean(input.question,MAX_QUESTION + 1);
     const plan=planNaturalQuery(question,input as Record<string,unknown>);
     const mode=plan.mode;
+    const procedureText=()=>plan.procedure?explainInstitutionalProcedure(question):null;
+    const leadIn=(message:string)=>{
+      const lead=procedureText();
+      return lead?lead.text+" "+message:message;
+    };
+    // A mixed question still explains the procedure when the case itself
+    // cannot be read. A pure investigation keeps the existing refusal.
+    const refuseWithoutInvestigation=()=>{
+      const lead=procedureText();
+      if(!lead)throw Error("FORBIDDEN");
+      return send({answer:lead.text+" No consulté el expediente: la autorización actual no cubre esa investigación.",
+        mode:"product",evidence:{domain:"instituva",source_count:lead.sources.length,investigation:"not_authorized"},
+        sources:lead.sources,guide_steps:[],read_only:true,actions_executed:false,
+        diagnostic_contract:"read_only_v1",conversation_context:null});
+    };
     if (!mode || question.length<((mode==="attendance"||mode==="payroll") && input.conversation_context?2:8) || question.length>MAX_QUESTION) throw Error("INVALID_REQUEST");
     if (mode==="attendance" || mode==="payroll" || mode==="finance" || mode==="collections" || mode==="inventory" || mode==="schedules" || mode==="notifications" || mode==="staff") {
       const required = requiredPermissionsForMode(mode);
       for (const permission of required) {
         const {data,error} = await caller.rpc("has_permission",{requested_permission:permission});
-        if (error || data !== true) throw Error("FORBIDDEN");
+        if (error || data !== true) return refuseWithoutInvestigation();
       }
     }
     // Combined investigation requires ALL independent domain read grants.
@@ -89,7 +104,7 @@ Deno.serve(async (req: Request) => {
     if (mode==="assets") {
       for(const permission of requiredPermissionsForMode(mode)){
         const {data,error}=await caller.rpc("has_permission",{requested_permission:permission});
-        if(error || data!==true)throw Error("FORBIDDEN");
+        if(error || data!==true)return refuseWithoutInvestigation();
       }
     }
     const admin=createClient(url,secret,{auth:{persistSession:false,autoRefreshToken:false}});
@@ -123,7 +138,7 @@ Deno.serve(async (req: Request) => {
       const {data:moduleAllowed,error:moduleError}=await caller.rpc(
         "module_profile_allows",{module_code:rlsModule}
       );
-      if(moduleError || moduleAllowed!==true)throw Error("FORBIDDEN");
+      if(moduleError || moduleAllowed!==true)return refuseWithoutInvestigation();
     }
 
     // Two independent restrictive RLS module gates for the combined read.
@@ -132,7 +147,7 @@ Deno.serve(async (req: Request) => {
         const {data:moduleAllowed,error:moduleError}=await caller.rpc(
           "module_profile_allows",{module_code:component}
         );
-        if(moduleError || moduleAllowed!==true)throw Error("FORBIDDEN");
+        if(moduleError || moduleAllowed!==true)return refuseWithoutInvestigation();
       }
     }
 
@@ -160,7 +175,7 @@ Deno.serve(async (req: Request) => {
       // accessed through a service-role RPC.
       const name=clean(input.employee_name,120) || plan.employeeName || "";
       if (!name) return send({code:"EMPLOYEE_NAME_REQUIRED",
-        error:"¿De qué empleado necesitas comparar la nómina calculada?",
+        error:leadIn("¿De qué empleado necesitas comparar la nómina calculada?"),
         conversation_context:{mode:"payroll"}},422);
       if(name.length<2 || !/^[\p{L}\p{M}.' -]+$/u.test(name))
         throw Error("INVALID_REQUEST");
@@ -170,7 +185,7 @@ Deno.serve(async (req: Request) => {
           {requested_permission:"employees.read.all"});
         if(grantError||visible!==true)return send({
           code:"EMPLOYEE_FULL_NAME_REQUIRED",
-          error:"Indica nombre y apellidos del empleado para consultar su nómina calculada.",
+          error:leadIn("Indica nombre y apellidos del empleado para consultar su nómina calculada."),
           conversation_context:{mode:"payroll"}
         },422);
       }
@@ -196,7 +211,7 @@ Deno.serve(async (req: Request) => {
       },409);
       const selected=resolution.employee;
       if(/\b(?:mes|mensual|meses)\b/.test(question.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase()))
-        return send({answer:"Actualmente puedo comparar semanas de nómina calculada. Para comparar meses completos necesito una consulta mensual específica y autorizada.",
+        return send({answer:leadIn("Actualmente puedo comparar semanas de nómina calculada. Para comparar meses completos necesito una consulta mensual específica y autorizada."),
           mode:"payroll",sources:[],evidence:{domain:"payroll",comparison_available:false},
           read_only:true,actions_executed:false,diagnostic_contract:"read_only_v1",
           guide_steps:[],conversation_context:{mode:"payroll",employee_name:clean(selected.first_name+" "+selected.last_name,120)}});
@@ -219,9 +234,9 @@ Deno.serve(async (req: Request) => {
       responseConversationContext={mode:"payroll",employee_name:fullname,purpose:"payroll_comparison",
         start_day:windows.current.from,end_day:nextAttendanceDay(windows.current.to),
         previous_start:windows.previous.from,previous_end:nextAttendanceDay(windows.previous.to)};
-      const payrollAnswer=plan.reasoning
+      const payrollAnswer=leadIn(plan.reasoning
         ? "La recomendación usa solo el cálculo oficial recién consultado. "+comparison.answer
-        : comparison.answer;
+        : comparison.answer);
       return send({answer:payrollAnswer,mode:"payroll",evidence:comparison.evidence,
         sources:["payroll_actual [cálculo existente, ejecutado con JWT autorizado]",
           "list_attendance_history [utilizada internamente por payroll_actual]",
@@ -266,6 +281,19 @@ Deno.serve(async (req: Request) => {
     } else if (mode==="product") {
       const sections=findProductKnowledge(question);
       const incidents=findIncidentRunbooks(question);
+      // Procedure questions are answered from the catalog itself. The model
+      // must not turn them into a request for an employee or a transaction.
+      if(plan.institutional){
+        const procedure=explainInstitutionalProcedure(question);
+        if(!procedure) return send({
+          answer:"No tengo documentación verificada suficiente para responder esa pregunta. Consulta el manual del módulo o al administrador de INSTITUVA; no corresponde inventar instrucciones.",
+          mode:"product", evidence:{domain:"instituva",source_count:0}, sources:[], guide_steps:[], read_only:true, actions_executed:false, diagnostic_contract:"read_only_v1"
+        });
+        return send({answer:procedure.text,mode:"product",
+          evidence:{domain:"instituva",source_count:procedure.sources.length,coverage:"procedimiento documental; no es un diagnóstico de un expediente"},
+          sources:procedure.sources,guide_steps:[],read_only:true,actions_executed:false,
+          diagnostic_contract:"read_only_v1",conversation_context:{mode:"product"}});
+      }
       if (!sections.length && !incidents.length) return send({
         answer:"No tengo documentación verificada suficiente para responder esa pregunta. Consulta el manual del módulo o al administrador de INSTITUVA; no corresponde inventar instrucciones.",
         mode:"product", evidence:{domain:"instituva",source_count:0}, sources:[], guide_steps:[], read_only:true, actions_executed:false, diagnostic_contract:"read_only_v1"
@@ -516,11 +544,11 @@ Deno.serve(async (req: Request) => {
     // never infer a name from unrelated private records or another tenant.
     const name=clean(input.employee_name,120) || plan.employeeName || inferEmployeeName(question) || "";
     if (!name) return send({code:"EMPLOYEE_NAME_REQUIRED",
-      error:"¿De qué empleado se trata? Indica el nombre para consultar su asistencia.",
+      error:leadIn("¿De qué empleado se trata? Indica el nombre para consultar su asistencia."),
       conversation_context:plan.range?{mode:"attendance",start_day:plan.range.start,end_day:plan.range.endExclusive}:{mode:"attendance",day:plan.day||""}},422);
     const inferredDay=plan.range?.start || plan.day || attendanceDayFromQuestion(input.day,question);
     if (!inferredDay) return send({code:"ATTENDANCE_DATE_REQUIRED",
-      error:"¿De qué fecha necesitas la asistencia? Puedes indicar un día o un mes, por ejemplo noviembre.",
+      error:leadIn("¿De qué fecha necesitas la asistencia? Puedes indicar un día o un mes, por ejemplo noviembre."),
       conversation_context:{mode:"attendance",employee_name:name}},422);
     const day=validAttendanceDay(inferredDay);
     if (name.length<2 || !/^[\p{L}\p{M}.' -]+$/u.test(name)) throw Error("INVALID_REQUEST");
@@ -795,7 +823,7 @@ Deno.serve(async (req: Request) => {
       ...(plan.previousPeriod?{previous_start:plan.previousPeriod.start,previous_end:plan.previousPeriod.endExclusive}:{})
     }:{purpose:"attendance"};
     responseConversationContext={...responseConversationContext,...carried,day};
-    return send({answer:related.answer,mode:"attendance",
+    return send({answer:leadIn(related.answer),mode:"attendance",
       evidence:{domain:"attendance",...evidence,payroll_day:related.observed.payroll,payroll_availability:payrollAvailability,hypotheses:related.hypotheses},
       sources,read_only:true,actions_executed:false,diagnostic_contract:"read_only_v1",
       guide_steps:related.next_steps.map(text=>({phase:"verificar",text})),
@@ -837,7 +865,7 @@ Deno.serve(async (req: Request) => {
     // Complex incidents continue to the model with bounded evidence.
     const directAnswer=plan.reasoning?null:verifiedAggregateAnswer(mode,question,snapshot);
     if(directAnswer)return send({
-      answer:directAnswer.answer,mode,evidence,sources,
+      answer:leadIn(directAnswer.answer),mode,evidence,sources,
       read_only:true,actions_executed:false,diagnostic_contract:"read_only_v1",
       guide_steps:[],conversation_context:responseConversationContext
     });
@@ -870,7 +898,7 @@ Si source_status es historical-unverified, explica que esa referencia no está c
     // Guidance is a bounded, text-only projection of the already validated
     // diagnosis. Advancing a step is local UI state, never another API/tool call.
     const guide_steps=buildManualGuide(diagnosis);
-    return send({answer,evidence,sources,mode,read_only:true,
+    return send({answer:leadIn(answer),evidence,sources,mode,read_only:true,
       actions_executed:false,diagnostic_contract:"read_only_v1",guide_steps,
       conversation_context:responseConversationContext});
   } catch(error){
