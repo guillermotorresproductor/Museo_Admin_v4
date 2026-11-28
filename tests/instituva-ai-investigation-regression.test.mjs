@@ -138,3 +138,48 @@ test("a later weekday from the chat replaces the previous day sent by the interf
     assert.notEqual(planned.day,requests[1].conversation_context.day);
   }finally{dom.window.close();}
 });
+
+test("a recommendation continues the open investigation instead of general documentation",()=>{
+  const context={
+    mode:"attendance",purpose:"payroll_comparison",employee_name:"Nora Ficticia",day:"2026-11-27",
+    start_day:"2026-11-23",end_day:"2026-11-29",previous_start:"2026-11-16",previous_end:"2026-11-23"
+  };
+  for(const question of [
+    "¿Qué recomiendas para resolverlo?",
+    "¿Cuál es la causa y cómo se resuelve?",
+    "¿Qué debo hacer ahora?"
+  ]){
+    const plan=planNaturalQuery(question,{mode:"auto",conversation_context:context},now);
+    assert.equal(plan.mode,"attendance");
+    assert.equal(plan.reasoning,true);
+    assert.equal(plan.employeeName,"Nora Ficticia");
+    assert.equal(plan.day,"2026-11-27");
+    assert.equal(plan.purpose,"payroll_comparison");
+    assert.deepEqual(plan.period,{start:"2026-11-23",endExclusive:"2026-11-29"});
+    assert.equal(plan.range,null);
+  }
+  const policy=planNaturalQuery("¿Quién tiene permiso para corregir ponches?",{mode:"auto",conversation_context:context},now);
+  assert.equal(policy.mode,"product");
+  assert.equal(policy.reasoning,false);
+  const finance=planNaturalQuery("¿Qué solución propones?",{mode:"auto",conversation_context:{mode:"finance",year:2026}},now);
+  assert.equal(finance.mode,"finance");
+  assert.equal(finance.financeYear,2026);
+  assert.equal(finance.reasoning,true);
+  const collections=planNaturalQuery("¿Por qué ocurrió y qué recomiendas?",{mode:"auto",conversation_context:{mode:"collections"}},now);
+  assert.equal(collections.mode,"collections");
+  assert.equal(collections.reasoning,true);
+  const cold=planNaturalQuery("¿Qué recomiendas para resolverlo?",{mode:"auto"},now);
+  assert.equal(cold.mode,"product");
+  const advice=explainDayInvestigation({
+    employeeName:"Nora Ficticia",day:"2026-11-27",
+    shifts:[{status:"published",start:"2026-11-27T12:00:00Z",end:"2026-11-27T21:00:00Z"}],
+    punchCount:2,supersededCount:0,activeAlerts:0,rejectedAttempts:0,
+    scheduledRecords:1,dayOffRecords:0,dayOffWithPunches:false,
+    payroll:{state:"PENDIENTE DE CORRECCIÓN",amount:0,workedMinutes:0,approvedMinutes:0},
+    payrollAvailability:"read",focus:"reasoning"
+  });
+  assert.match(advice.answer,/Para resolverlo/);
+  assert.match(advice.answer,/PENDIENTE DE CORRECCIÓN/);
+  assert.ok(advice.answer.indexOf("Para resolverlo")<advice.answer.indexOf("PENDIENTE DE CORRECCIÓN"));
+  assert.equal(advice.answer.includes("9000"),false);
+});
