@@ -11,6 +11,11 @@ export type ConversationPlan={
   period:{start:string;endExclusive:string}|null;
   previousPeriod:{start:string;endExclusive:string}|null;
   reasoning:boolean;
+  // A rule, procedure or "how does it work" question. It does not by itself
+  // authorize reading a person's, object's or transaction's records.
+  institutional:boolean;
+  // Both intents: explain the procedure, then investigate the named instance.
+  procedure:boolean;
 };
 const normalized=(s:string)=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
 // Clearly external personal requests are never sent to the model or any data-read route.
@@ -111,6 +116,9 @@ export function planNaturalQuery(question:string,input:Record<string,unknown>,no
  const policyQuestion=/\b(?:quien(?:es)?|por que|porque|permiso(?:s)?|autorizad\w*|regla(?:s)?|politica(?:s)?|procedimiento(?:s)?|puede(?:n)?|debe(?:n)?)\b/.test(text) &&
    /\b(?:corregir|correccion(?:es)?|editar|modificar)\b/.test(text) &&
    /\b(?:ponch\w*|asistencia|marcacion(?:es)?)\b/.test(text);
+ // Possibility, procedure and operating questions are institutional in every
+ // module. They are not a request to open one employee, object or transaction.
+ const asksProcedure=/\b(?:como (?:funciona|se (?:hace|calcula|corrige|registra|concilia|publica|aprueba|libera|anula|edita|modifica|cierra|resuelve))|(?:es|seria) posible|se puede|puedo|posibilidad|que (?:ocurre|pasa|sucede) (?:si|cuando)|(?:cual|que) (?:es|son) (?:el|la|los|las) (?:procedimientos?|procesos?|criterios?|flujos?|reglamentos?|politicas?)|(?:procedimiento|reglamento|politica|criterio) para)\b/.test(text);
  const hasSpecificPeriod=/\b(?:hoy|ayer|anteayer|20\d{2}-\d{2}-\d{2}|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b/.test(text);
  const today=localToday(now);
  let range:ConversationPlan["range"]=null;
@@ -194,12 +202,18 @@ export function planNaturalQuery(question:string,input:Record<string,unknown>,no
    range=null;
  }
  const weekdayNamed=Boolean(weekday);
+ // A concrete case names an instance: a day, a week, or this record.
+ // A bare person inside a rule question is not an investigation.
+ const specificRecord=/\b(?:este|esta|ese|esa)\s+(?:empleado|empleada|ponche|jornada|factura|cheque|pieza|obra|equipo|transaccion|asignacion|turno|caso|registro|pago|marcacion)\b/.test(text);
+ const concreteCase=hasSpecificPeriod||weekdayNamed||Boolean(namedWeek)||specificRecord;
+ const institutional=policyQuestion||payrollPolicy||asksProcedure;
+ const generalProcedure=institutional&&!concreteCase&&!reasoningFollowup;
  const incidentFollowup=/\b(?:incidencia|incidente|irregularidad(?:es)?|anomalia(?:s)?)\b/.test(text);
  const asksForDayRecords=/\b(?:registros?|marcaciones?)\b/.test(text) && (Boolean(day)||weekdayNamed) && !finance && !collections && !inventory;
  const continuesPrivate=Boolean(context && (context.mode==="attendance" || context.mode==="payroll"));
  const datedIncident=incidentFollowup && (weekdayNamed || Boolean(day) || hasSpecificPeriod);
  let mode:ConversationPlan["mode"]=explicit==="auto"?
-   ((policyQuestion&&!hasSpecificPeriod&&!reasoningFollowup)||payrollPolicy?"product":payrollCompare?"payroll":attendance||asksForDayRecords||datedIncident||(continuesPrivate && !reasoningFollowup && (incidentFollowup || (weekdayNamed && !finance && !collections && !inventory && !staffCount)))?"attendance":finance?"finance":collections&&inventory?"assets":collections?"collections":inventory?"inventory":schedules?"schedules":notifications?"notifications":staffCount?"staff":context && (isContextualFollowup(text) || reasoningFollowup || (["attendance","payroll"].includes(context.mode) && isEmployeeNameReply(question)))?context.mode as ConversationPlan["mode"]:"product")
+   (generalProcedure?"product":payrollCompare?"payroll":attendance||asksForDayRecords||datedIncident||(continuesPrivate && !reasoningFollowup && (incidentFollowup || (weekdayNamed && !finance && !collections && !inventory && !staffCount)))?"attendance":finance?"finance":collections&&inventory?"assets":collections?"collections":inventory?"inventory":schedules?"schedules":notifications?"notifications":staffCount?"staff":context && (isContextualFollowup(text) || reasoningFollowup || (["attendance","payroll"].includes(context.mode) && isEmployeeNameReply(question)))?context.mode as ConversationPlan["mode"]:"product")
    :explicit as ConversationPlan["mode"];
  if(/\b(cuanto representa|cuanto cobrar|pago de nomina|salario|tarifa por hora)\b/.test(text) && explicit==="auto" && !payrollCompare)
    mode="product"; // No wage or payroll transaction inference from attendance.
@@ -219,5 +233,6 @@ export function planNaturalQuery(question:string,input:Record<string,unknown>,no
  const purpose:ConversationPlan["purpose"]=mode==="product"?null:mode==="payroll"||carriedPayroll?"payroll_comparison":mode==="attendance"?"attendance":null;
  const period=purpose==="payroll_comparison"&&context?.start_day&&context.end_day?{start:context.start_day,endExclusive:context.end_day}:null;
  const previousPeriod=purpose==="payroll_comparison"&&context?.previous_start&&context.previous_end?{start:context.previous_start,endExclusive:context.previous_end}:null;
- return {mode,employeeName,day,range,attendanceIntent,financeYear:mode==="finance"?(context?.year??null):null,purpose,period,previousPeriod,reasoning:mode!=="product"&&reasoningFollowup};
+ const procedure=institutional&&concreteCase&&!reasoningFollowup&&mode!=="product";
+ return {mode,employeeName,day,range,attendanceIntent,financeYear:mode==="finance"?(context?.year??null):null,purpose,period,previousPeriod,reasoning:mode!=="product"&&reasoningFollowup,institutional,procedure};
 }

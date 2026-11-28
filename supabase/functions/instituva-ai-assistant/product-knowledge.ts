@@ -1,3 +1,4 @@
+import {findIncidentRunbooks} from "./incident-runbooks.ts";
 // Curated, non-sensitive knowledge extracted from reviewed INSTITUVA sources.
 // Not a full source-code index. Update only after an approved main/release review.
 // Do not copy demo passwords, PINs, tokens, client content or private records here.
@@ -60,4 +61,20 @@ export function findProductKnowledge(question:string, max=5):ProductExcerpt[]{
    return {x,score};
  }).sort((a,b)=>b.score-a.score);
  return ranked.filter(x=>x.score>0).slice(0,Math.max(1,Math.min(5,max))).map(({x})=>({...x,sourceStatus:x.sourceStatus||"historical-unverified"}));
+}
+// Reusable procedure text from the reviewed catalog. No museum records and no
+// answer written for one question.
+export function explainInstitutionalProcedure(question:string):{text:string;sources:string[]}|null{
+ const sections=findProductKnowledge(question,2);
+ const guides=findIncidentRunbooks(question,1);
+ if(!sections.length&&!guides.length)return null;
+ const text=[
+   ...sections.map(section=>section.statement+(section.sourceStatus==="historical-unverified"?" Esta referencia no está cotejada con la versión desplegada.":"")),
+   ...guides.map(guide=>[guide.symptoms,...guide.verify,guide.uncertainty].filter(Boolean).join(" "))
+ ].join(" ");
+ const sources=[
+   ...sections.map(section=>section.source+(section.sourceCommit?" @ "+section.sourceCommit:"")),
+   ...guides.map(guide=>guide.source+" @ "+guide.commit)
+ ];
+ return text?{text,sources}:null;
 }
