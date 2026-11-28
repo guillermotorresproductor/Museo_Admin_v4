@@ -11,6 +11,7 @@ import {requiredPermissionsForMode,assertTenantRows,assertEmployeeTenantRows,ass
 import {comparisonWindows,compareAuthorizedPayroll} from "../functions/instituva-ai-assistant/payroll-comparison.ts";
 import {summarizeCollections} from "../functions/instituva-ai-assistant/collections-summary.ts";
 import {summarizeInventory} from "../functions/instituva-ai-assistant/inventory-summary.ts";
+import {verifiedAggregateAnswer} from "../functions/instituva-ai-assistant/verified-summary.ts";
 
 const now=new Date("2026-11-26T16:00:00-04:00");
 const plan=(question, extras={})=>planNaturalQuery(question,{mode:"auto",...extras},now);
@@ -284,4 +285,35 @@ test("natural short follow-ups retain only a validated domain",()=>{
   assert.equal(plan("¿Qué debo revisar?",{conversation_context:{mode:"attendance",employee_name:"Roberto",employee_id:"forged"}}).mode,"product");
   assert.equal(plan("¿Qué debo revisar?").mode,"product");
   assert.equal(plan("Revisemos el procedimiento general de control de inventario y su documentación institucional sin datos de personas",{conversation_context:{mode:"payroll",employee_name:"Roberto Díaz"}}).mode,"inventory");
+});
+
+
+test("simple verified finance questions report exact arithmetic and full visible record count",()=>{
+  const snapshot={year:2026,record_count:648,income:746300,expense:576790.04,balance:169509.96};
+  const answer=verifiedAggregateAnswer("finance","¿Cuáles son los ingresos y gastos presupuestados?",snapshot);
+  assert.match(answer.answer,/\$746,300\.00/);
+  assert.match(answer.answer,/\$576,790\.04/);
+  assert.match(answer.answer,/\$169,509\.96/);
+  assert.match(answer.answer,/648 registros presupuestarios/);
+  assert.match(answer.answer,/no equivale a pagos o cobros/);
+  assert.equal(verifiedAggregateAnswer("finance","¿Por qué un cheque parece duplicado?",snapshot),null);
+  assert.throws(()=>verifiedAggregateAnswer("finance","¿Cuál es el balance?",{...snapshot,record_count:-1}),/UPSTREAM_FAILURE/);
+  assert.throws(()=>verifiedAggregateAnswer("finance","¿Cuál es el balance?",{...snapshot,balance:1}),/UPSTREAM_FAILURE/);
+});
+test("inventory and collections simple totals are exact, without claiming a physical inspection",()=>{
+  const inv=verifiedAggregateAnswer("inventory","¿Cuántos artículos en inventario?",{record_count:1,quantity_total:1,archived_records:0});
+  assert.match(inv.answer,/1 artículos registrados/);
+  assert.match(inv.answer,/no una inspección física/);
+  const coll=verifiedAggregateAnswer("collections","¿Cuántas piezas hay en colecciones?",{item_count:0,photo_count:0,history_count:0});
+  assert.match(coll.answer,/0 piezas registradas/);
+  assert.equal(verifiedAggregateAnswer("inventory","¿Por qué este equipo no tiene foto?",{record_count:1,quantity_total:1,archived_records:0}),null);
+});
+test("finance follow-up retains only bounded year, never a financial snapshot or another museum",()=>{
+  const ctx={mode:"finance",year:2026};
+  assert.equal(plan("¿Y cuál es el balance resultante?",{conversation_context:ctx}).mode,"finance");
+  assert.equal(plan("¿Y cuál es el balance resultante?",{conversation_context:ctx}).financeYear,2026);
+  assert.equal(plan("¿Y cuál es el balance resultante?",{conversation_context:{...ctx,totals:{private:1}}}).financeYear,null);
+  assert.equal(plan("¿Y cuál es el balance resultante?",{conversation_context:{mode:"finance",year:2200}}).financeYear,null);
+  assert.equal(plan("¿Y en colecciones?",{conversation_context:ctx}).mode,"collections");
+  assert.equal(plan("¿Y en colecciones?",{conversation_context:ctx}).financeYear,null);
 });
