@@ -73,7 +73,7 @@ test("knowledge entries have nonempty unique IDs and source attribution",()=>{
   assert.equal(new Set(PRODUCT_KNOWLEDGE.map(x=>x.id)).size,PRODUCT_KNOWLEDGE.length);
   for(const x of PRODUCT_KNOWLEDGE){
     assert.ok(x.id && x.domain && x.title && x.source && x.statement);
-    assert.ok(["reviewed-main","historical-unverified"].includes(x.sourceStatus ?? "historical-unverified"));
+    assert.ok(["reviewed-main","historical-unverified","proposed-unimplemented","discarded"].includes(x.sourceStatus ?? "historical-unverified"));
   }
 });
 test("runbooks only propose manual verifications, not executed actions",()=>{
@@ -399,4 +399,46 @@ test("curated operational knowledge is source-pinned and reusable without museum
  assert.ok(findIncidentRunbooks("RECONCILIATION_AMOUNT_MISMATCH").some(x=>x.id==="reconciliation-duplicate"));
  assert.ok(findIncidentRunbooks("jornada abierta posterior corrección histórica").some(x=>x.id==="historical-punch-overlap"));
  assert.ok(findIncidentRunbooks("EMPLOYEE_PLAZA_OVERLAP").some(x=>x.id==="payroll-budget-assignment-conflict"));
+});
+
+test("second institutional expansion is classified, sourced and not a private record",()=>{
+ const expected=[
+   ["hr-invitation-separate","reviewed-main"],
+   ["attendance-exclusion-immutable","reviewed-main"],
+   ["attendance-correction-no-self","reviewed-main"],
+   ["payroll-extraordinary-not-disbursement","reviewed-main"],
+   ["attendance-spec-not-universal","proposed-unimplemented"],
+   ["schedules-transactional-publish-rejected","discarded"],
+   ["finance-quickbooks-not-current-ledger","discarded"],
+   ["collections-lifecycle-not-code","proposed-unimplemented"],
+   ["hr-audit-auth-postponed","historical-unverified"],
+   ["governance-app-records-temporary","historical-unverified"]
+ ];
+ assert.equal(PRODUCT_KNOWLEDGE.length,51);
+ for(const [id,status] of expected){
+   const item=PRODUCT_KNOWLEDGE.find(x=>x.id===id);
+   assert.ok(item,id);
+   assert.equal(item.sourceStatus,status);
+   assert.ok(item.source && item.statement.length>80);
+   assert.doesNotMatch(item.statement,/[@]|https?:|\$\s*\d|museo-musica|música de puerto rico|guillermo/i);
+ }
+ const guides=[
+   ["enviar invitación expediente sin cuenta","invitation-not-activation"],
+   ["EXCLUSION_ACTIVE","exclusion-blocks-punch"],
+   ["horas extraordinarias tiempo adicional aprobado","extraordinary-not-payment"],
+   ["publish_schedule_week","transactional-publish-not-installed"]
+ ];
+ for(const [question,id] of guides){
+   const guide=findIncidentRunbooks(question).find(x=>x.id===id);
+   assert.ok(guide,id);
+   assert.ok(guide.verify.length && guide.safeActions.length && guide.uncertainty);
+ }
+ assert.ok(findProductKnowledge("invitación expediente cuenta de acceso").some(x=>x.id==="hr-invitation-separate"));
+ assert.ok(findProductKnowledge("exclusión activa jornada sin borrar evidencia").some(x=>x.id==="attendance-exclusion-immutable"));
+ assert.ok(findProductKnowledge("horas extraordinarias no son un pago efectuado").some(x=>x.id==="payroll-extraordinary-not-disbursement"));
+ assert.ok(findIncidentRunbooks("EXCLUSION_ACTIVE").some(x=>x.id==="exclusion-blocks-punch"));
+ assert.ok(findIncidentRunbooks("publish_schedule_week").some(x=>x.id==="transactional-publish-not-installed"));
+ const discarded=explainInstitutionalProcedure("QuickBooks no es la contabilidad vigente");
+ assert.ok(discarded);
+ assert.match(discarded.text,/no debe presentarse como procedimiento vigente/);
 });
