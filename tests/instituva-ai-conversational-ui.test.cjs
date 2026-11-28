@@ -64,3 +64,11 @@ test("staff-only aggregate responses use the same strict read-only response cont
  assert.match(js,/body\.read_only!==true \|\| body\.actions_executed!==false/);
  assert.match(js,/body\.diagnostic_contract!=="read_only_v1"/);
 });
+
+test("finance continuity keeps a bounded fiscal year only, without history or totals in requests",()=>{
+ assert.match(js,/if\(raw\.mode==="finance"\)/);
+ assert.match(js,/!Number\.isInteger\(raw\.year\)\|\|raw\.year<2020\|\|raw\.year>2100/);
+ assert.match(js,/return \{mode:"finance",year:raw\.year\}/);
+ assert.match(js,/request\.conversation_context=conversationContext/);
+ assert.doesNotMatch(js,/request\.(?:history|messages|finance_records|employee_records)\s*=/);
+});
