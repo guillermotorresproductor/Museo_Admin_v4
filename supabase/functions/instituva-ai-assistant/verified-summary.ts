@@ -34,8 +34,8 @@ export function verifiedAggregateAnswer(mode:string,question:string,
       throw Error("UPSTREAM_FAILURE");
     // A conversational follow-up asking for record coverage needs only the
     // verified count. Do not repeat the whole budget or infer paid transactions.
-    if(/\\b(?:cuantos|cuantas|cantidad|numero|total)\\b/.test(q) &&
-       /\\b(?:registros|celdas|renglones|filas)\\b/.test(q))
+    if(/\b(?:cuantos|cuantas|cantidad|numero|total)\b/.test(q) &&
+       /\b(?:registros|celdas|renglones|filas)\b/.test(q))
       return {answer:`${rows} registros presupuestarios de ${year} respaldan el cálculo. Fuente: Finanzas (finance_records y finance_budget_lines), consulta filtrada por museo. No equivalen a pagos ni cobros realizados.`};
     // Use EXACT verified aggregates, not LLM-generated arithmetic or counts.
     return {answer:`Presupuesto ${year}: ingresos ${money(income)}, gastos ${money(expense)} y balance ${money(balance)}. Fuente: Finanzas (finance_records y finance_budget_lines); ${rows} registros presupuestarios consultados. Esto no equivale a pagos o cobros realizados.`};
