@@ -6,6 +6,7 @@ export type ConversationPlan={
   employeeName:string|null;
   day:string|null;
   range:{start:string;endExclusive:string}|null;
+  financeYear:number|null;
 };
 const normalized=(s:string)=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
 // Clearly external personal requests are never sent to the model or any data-read route.
@@ -31,11 +32,15 @@ const localToday=(now:Date)=>{
  const p=(t:string)=>parts.find(v=>v.type===t)?.value||"";
  return validAttendanceDay(p("year")+"-"+p("month")+"-"+p("day"));
 };
-const safeContext=(v:unknown):{mode:string;employee_name:string;start_day:string;end_day:string;day:string}|null=>{
+const safeContext=(v:unknown):{mode:string;employee_name:string;start_day:string;end_day:string;day:string;year:number|null}|null=>{
  if(!v||typeof v!=="object"||Array.isArray(v))return null;
  const c=v as Record<string,unknown>;
  if(typeof c.mode!=="string" || !["attendance","finance","collections","inventory","assets","schedules","notifications","product","payroll","staff"].includes(c.mode))return null;
- if(c.mode!=="attendance" && c.mode!=="payroll" && Object.keys(c).some(key=>key!=="mode"))return null;
+ if(!["attendance","payroll","finance"].includes(c.mode) && Object.keys(c).some(key=>key!=="mode"))return null;
+ if(c.mode==="finance" && Object.keys(c).some(key=>!["mode","year"].includes(key)))return null;
+ if(c.mode==="finance" && c.year!==undefined &&
+    (!Number.isInteger(c.year)||(c.year as number)<2020||(c.year as number)>2100))
+   return null;
  if(c.mode==="payroll" && Object.keys(c).some(key=>!["mode","employee_name"].includes(key)))return null;
  if(c.mode==="attendance" && Object.keys(c).some(key=>!["mode","employee_name","day","start_day","end_day"].includes(key)))return null;
  const name=typeof c.employee_name==="string" && c.employee_name.length<=120 && /^[\p{L}\p{M}.' -]*$/u.test(c.employee_name)?c.employee_name:"";
@@ -44,7 +49,7 @@ const safeContext=(v:unknown):{mode:string;employee_name:string;start_day:string
  const end=typeof c.end_day==="string"?c.end_day:"";
  try{if(day)validAttendanceDay(day);if(start)validAttendanceDay(start);if(end)validAttendanceDay(end);}
  catch{return null;}
- return {mode:c.mode,employee_name:name,start_day:start,end_day:end,day};
+ return {mode:c.mode,employee_name:name,start_day:start,end_day:end,day,year:c.mode==="finance"&&typeof c.year==="number"?c.year:null};
 };
 export function planNaturalQuery(question:string,input:Record<string,unknown>,now=new Date()):ConversationPlan {
  const text=normalized(question);
@@ -120,5 +125,5 @@ export function planNaturalQuery(question:string,input:Record<string,unknown>,no
  else if(/\bhoy\b/.test(text))day=localToday(now);
  else if(context?.day && !range)day=validAttendanceDay(context.day);
  if(day)range=null;
- return {mode,employeeName,day,range,attendanceIntent};
+ return {mode,employeeName,day,range,attendanceIntent,financeYear:mode==="finance"?(context?.year??null):null};
 }

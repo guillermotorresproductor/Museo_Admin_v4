@@ -29,7 +29,7 @@ test("selected name ambiguity and backend authorizations are retained",()=>{
  assert.match(js,/request\.employee_id=selectedId/);
  assert.match(js,/body\.diagnostic_contract!=="read_only_v1"/);
  assert.match(js,/body\.read_only!==true \|\| body\.actions_executed!==false/);
- assert.match(html,/js\/instituva-ai\.js\?v=20261127-staff-count-1/);
+ assert.match(html,/js\/instituva-ai\.js\?v=20261128-evidence-1/);
 });
 
 
@@ -47,7 +47,7 @@ test("modernized chat presentation stays within assistant-specific selectors",()
  assert.match(html,/ai-visually-hidden/);
  assert.match(html,/data-ai-sources-details/);
  assert.match(html,/aria-label="Enviar mensaje"/);
- assert.match(html,/20261127-staff-count-1/);
+ assert.match(html,/20261128-evidence-1/);
 });
 
 test("diagnostic history has conversational presentation without changing source contract",()=>{
@@ -63,4 +63,12 @@ test("staff-only aggregate responses use the same strict read-only response cont
  assert.match(js,/\["attendance","finance","collections","inventory","assets","schedules","notifications","product","payroll","staff"\]/);
  assert.match(js,/body\.read_only!==true \|\| body\.actions_executed!==false/);
  assert.match(js,/body\.diagnostic_contract!=="read_only_v1"/);
+});
+
+test("finance continuity keeps a bounded fiscal year only, without history or totals in requests",()=>{
+ assert.match(js,/if\(raw\.mode==="finance"\)/);
+ assert.match(js,/!Number\.isInteger\(raw\.year\)\|\|raw\.year<2020\|\|raw\.year>2100/);
+ assert.match(js,/return \{mode:"finance",year:raw\.year\}/);
+ assert.match(js,/request\.conversation_context=conversationContext/);
+ assert.doesNotMatch(js,/request\.(?:history|messages|finance_records|employee_records)\s*=/);
 });
