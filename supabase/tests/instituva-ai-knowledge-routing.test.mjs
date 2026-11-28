@@ -336,3 +336,21 @@ test("finance follow-up answers ONLY verified record coverage, without repeating
   assert.equal(verifiedAggregateAnswer("finance","¿Por qué los registros no cuadran?",snap),null);
   assert.equal(plan("¿Y cuántos registros respaldan ese cálculo?",{conversation_context:{mode:"finance",year:2026}}).mode,"finance");
 });
+
+test("payroll identifies reconciled weekday contributions without inventing causes",()=>{
+ const w=comparisonWindows(new Date("2026-11-27T18:00:00Z"));
+ const id="00000000-0000-0000-0000-000000000011";
+ const day=(shift_date,amount)=>({shift_date,state:"COMPLETA",worked_minutes:480,approved_minutes:0,amount});
+ const row=(actual_amount,days)=>({employee_id:id,name:"Prueba",compensation_type:"hourly",actual_amount,worked_minutes:960,payable_minutes:960,approved_minutes:0,state:"CALCULADA",days});
+ const current=row(300,[day("2026-11-23",150),day("2026-11-24",150)]);
+ const previous=row(250,[day("2026-11-16",100),day("2026-11-17",150)]);
+ const result=compareAuthorizedPayroll({employees:[current]},{employees:[previous]},id,"Empleado de Prueba",w);
+ assert.equal(result.evidence.daily_amounts_reconciled,true);
+ assert.deepEqual(result.evidence.daily_amount_differences,[{day:"lunes",amount:50}]);
+ assert.match(result.answer,/lunes/);
+ assert.match(result.answer,/no demuestran por sí solas su causa/);
+ const missing=compareAuthorizedPayroll({employees:[{...current,actual_amount:301}]},{employees:[previous]},id,"Empleado de Prueba",w);
+ assert.equal(missing.evidence.daily_amounts_reconciled,false);
+ assert.deepEqual(missing.evidence.daily_amount_differences,[]);
+ assert.match(missing.answer,/no puedo atribuir/);
+});

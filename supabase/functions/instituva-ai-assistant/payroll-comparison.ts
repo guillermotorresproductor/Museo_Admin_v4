@@ -117,6 +117,29 @@ export function compareAuthorizedPayroll(current:unknown,previous:unknown,employ
     "Minutos adicionales aprobados: "+a.approved_minutes+" frente a "+b.approved_minutes+"."
     ,...dayEvidence.observations
   ];
+  // Attribute the monetary difference only to the official daily amounts
+  // when both periods reconcile exactly in cents. Never infer a rate or cause.
+  const currentDays=safeDaily(a,windows.current.from,windows.current.to);
+  const previousDays=safeDaily(b,windows.previous.from,windows.previous.to);
+  const cents=(n:number)=>Math.round(n*100);
+  const sumDays=(rows:DayEvidence[])=>rows.reduce((total,row)=>total+cents(row.amount),0);
+  const reconciled=currentDays.length>0&&previousDays.length>0&&
+    sumDays(currentDays)===cents(a.actual_amount)&&sumDays(previousDays)===cents(b.actual_amount);
+  const byWeekday=(rows:DayEvidence[],from:string)=>Array.from({length:7},(_,i)=>
+    rows.filter(row=>(Date.parse(row.day)-Date.parse(from))/86400000===i)
+      .reduce((total,row)=>total+cents(row.amount),0));
+  const labels=["lunes","martes","miércoles","jueves","viernes","sábado","domingo"];
+  const currentAmounts=byWeekday(currentDays,windows.current.from);
+  const previousAmounts=byWeekday(previousDays,windows.previous.from);
+  const dailyDifferences=labels.map((day,i)=>({day,amount:(currentAmounts[i]-previousAmounts[i])/100}))
+    .filter(row=>row.amount!==0);
+  if(reconciled){
+    observations.push("Desglose de la diferencia según los importes diarios del cálculo oficial: "+
+      (dailyDifferences.map(row=>row.day+" "+(row.amount>0?"+":"")+currency(row.amount)).join("; ")||"sin diferencias por día")+
+      ". Los días sin importe registrado no acreditan ausencia.");
+  }else{
+    observations.push("El detalle diario no permite reconciliar ambos totales; no puedo atribuir la diferencia monetaria a jornadas específicas.");
+  }
   const cautions=[
     windows.partial?"La semana actual aún está en curso; los períodos tienen distinta duración.":"La comparación usa el cálculo actual, no un pago confirmado.",
     stateFlags.length||dayEvidence.flagged?"Hay estados pendientes o incompletos; revisar las jornadas y autorizaciones antes de atribuir una causa.":"",
@@ -135,6 +158,8 @@ export function compareAuthorizedPayroll(current:unknown,previous:unknown,employ
     current_approved_minutes:a.approved_minutes,previous_approved_minutes:b.approved_minutes,
     current_state:a.state,previous_state:b.state,partial_current:windows.partial,
     current_days:dayEvidence.day_count_current,previous_days:dayEvidence.day_count_previous,
+    daily_amounts_reconciled:reconciled,
+    daily_amount_differences:reconciled?dailyDifferences:[],
     current_exception_days:dayEvidence.exception_days_current,
     previous_exception_days:dayEvidence.exception_days_previous}};
 }
