@@ -324,29 +324,27 @@ function bindInstituvaAi() {
       if(!Number.isInteger(raw.year)||raw.year<2020||raw.year>2100)return null;
       return {mode:"finance",year:raw.year};
     }
-    if(raw.mode==="payroll"){
-      if(Object.keys(raw).some(key=>!["mode","employee_name"].includes(key)))return null;
-      const name=raw.employee_name;
-      if(name===undefined)return {mode:"payroll"};
-      if(typeof name!=="string" || !/^[\p{L}\p{M}.' -]{2,120}$/u.test(name))return null;
-      return {mode:"payroll",employee_name:name};
-    }
-    if(raw.mode!=="attendance"){
+    if(raw.mode!=="payroll" && raw.mode!=="attendance"){
       // A domain label is sufficient for safe follow-ups; never preserve
       // private employee, evidence or free-form chat history in this context.
       return Object.keys(raw).length===1?{mode:raw.mode}:null;
     }
-    const clean={mode:"attendance"};
-    for(const key of ["employee_name","day","start_day","end_day"]){
+    const allowedKeys=raw.mode==="payroll"
+      ? ["employee_name","purpose","start_day","end_day","previous_start","previous_end"]
+      : ["employee_name","day","start_day","end_day","purpose","previous_start","previous_end"];
+    if(Object.keys(raw).some(key=>key!=="mode" && !allowedKeys.includes(key)))return null;
+    const clean={mode:raw.mode};
+    for(const key of allowedKeys){
       const value=raw[key];
       if(value===undefined || value==="")continue;
-      if(typeof value!=="string" || value.length>(key==="employee_name"?120:10))return null;
-      if(key==="employee_name"){
-        if(!/^[\p{L}\p{M}.' -]{2,120}$/u.test(value))return null;
-      }else if(!/^20\d{2}-\d{2}-\d{2}$/.test(value))return null;
+      if(typeof value!=="string" || value.length>(key==="employee_name"?120:key==="purpose"?24:10))return null;
+      if(key==="employee_name" && !/^[\p{L}\p{M}.' -]{2,120}$/u.test(value))return null;
+      if(key==="purpose" && value!=="payroll_comparison" && value!=="attendance")return null;
+      if(key!=="employee_name" && key!=="purpose" && !/^20\d{2}-\d{2}-\d{2}$/.test(value))return null;
       clean[key]=value;
     }
     if(Boolean(clean.start_day)!==Boolean(clean.end_day))return null;
+    if(Boolean(clean.previous_start)!==Boolean(clean.previous_end))return null;
     return clean;
   };
   let continuityReady=false;
