@@ -798,10 +798,8 @@ Deno.serve(async (req: Request) => {
     }
     // A permission-filtered snapshot is already prepared. Guidance is static,
     // globally reviewed product knowledge; it never triggers an extra DB read.
-    if (mode==="attendance" || mode==="finance" || mode==="collections" || mode==="inventory" || mode==="schedules" || mode==="notifications" || mode==="assets") {
-      const guides=findIncidentRunbooks(mode==="attendance"
-        ? "incidencia de ponches asistencia jornada abierta "+question
-        : mode==="finance" ? "problema finanzas presupuesto "+question
+    if (mode==="finance" || mode==="collections" || mode==="inventory" || mode==="schedules" || mode==="notifications" || mode==="assets") {
+      const guides=findIncidentRunbooks(mode==="finance" ? "problema finanzas presupuesto "+question
         : mode==="collections" ? "incidencia colecciones fotos historial piezas "+question
         : mode==="inventory" ? "incidencia inventario equipos estado fotografias "+question
         : mode==="assets" ? "incidencia colecciones inventario diferencias registros "+question
