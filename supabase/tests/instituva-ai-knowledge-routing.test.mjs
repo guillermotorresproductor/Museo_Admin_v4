@@ -354,3 +354,20 @@ test("payroll identifies reconciled weekday contributions without inventing caus
  assert.deepEqual(missing.evidence.daily_amount_differences,[]);
  assert.match(missing.answer,/no puedo atribuir/);
 });
+
+test("curated operational knowledge is source-pinned and reusable without museum records",()=>{
+ const ids=["finance-reconciliation-lifecycle","finance-budget-versus-actual","attendance-real-overlap","payroll-assignment-overlap","collections-preserve-history"];
+ for(const id of ids){
+   const item=PRODUCT_KNOWLEDGE.find(x=>x.id===id);
+   assert.ok(item,id);
+   assert.equal(item.sourceStatus,"reviewed-main");
+   assert.match(item.sourceCommit,/^[a-f0-9]{40}$/);
+   assert.doesNotMatch(item.statement,/@|https?:|\$\s*\d|museum_id\s*=/i);
+ }
+ assert.ok(findProductKnowledge("conciliación factura cheque duplicidad importe liberación").some(x=>x.id==="finance-reconciliation-lifecycle"));
+ assert.ok(findProductKnowledge("corrección histórica jornada abierta posterior").some(x=>x.id==="attendance-real-overlap"));
+ assert.ok(findProductKnowledge("vigencia asignaciones presupuestarias compensación").some(x=>x.id==="payroll-assignment-overlap"));
+ assert.ok(findIncidentRunbooks("RECONCILIATION_AMOUNT_MISMATCH").some(x=>x.id==="reconciliation-duplicate"));
+ assert.ok(findIncidentRunbooks("jornada abierta posterior corrección histórica").some(x=>x.id==="historical-punch-overlap"));
+ assert.ok(findIncidentRunbooks("EMPLOYEE_PLAZA_OVERLAP").some(x=>x.id==="payroll-budget-assignment-conflict"));
+});
