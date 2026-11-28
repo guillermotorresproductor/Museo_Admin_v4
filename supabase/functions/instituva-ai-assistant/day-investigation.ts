@@ -17,6 +17,7 @@ export type DayInvestigation={
   dayOffWithPunches:boolean;
   payroll:{state:string;amount:number;workedMinutes:number;approvedMinutes:number}|null;
   payrollAvailability:"read"|"no_permission"|"no_line"|"unavailable";
+  focus?:"investigation"|"reasoning";
 };
 
 export function explainDayInvestigation(input:DayInvestigation){
@@ -51,13 +52,14 @@ export function explainDayInvestigation(input:DayInvestigation){
     input.payroll?"Revisar el estado "+input.payroll.state+" en el cálculo oficial antes de atribuir un impacto de pago.":"Si corresponde, repetir la consulta con el permiso de compensación existente para ver el importe oficial.",
     "Cualquier corrección o aprobación de pago corresponde a una persona autorizada. Esta consulta no modifica registros."
   ];
-  const answer=[
-    input.employeeName+", el "+input.day+".",
-    schedule,punches,payroll,
-    input.activeAlerts?"Alertas activas ese día: "+input.activeAlerts+". Una alerta no demuestra por sí sola la causa.":"",
-    hypotheses.length?"Hipótesis, no comprobadas: "+hypotheses.join(" "):"No hay una causa comprobada más allá de lo que los registros muestran.",
-    "Para resolverlo: "+steps.join(" ")
-  ].filter(Boolean).join(" ");
+  const observed=[schedule,punches,payroll,
+    input.activeAlerts?"Alertas activas ese día: "+input.activeAlerts+". Una alerta no demuestra por sí sola la causa.":""];
+  const cause=hypotheses.length?"Hipótesis, no comprobadas: "+hypotheses.join(" "):"No hay una causa comprobada más allá de lo que los registros muestran.";
+  const resolution="Para resolverlo: "+steps.join(" ");
+  const answer=(input.focus==="reasoning"
+    ? [input.employeeName+", el "+input.day+".",resolution,observed,cause]
+    : [input.employeeName+", el "+input.day+".",observed,cause,resolution]
+  ).flat().filter(Boolean).join(" ");
   return {answer,observed:{day:input.day,punch_count:input.punchCount,scheduled_records:input.scheduledRecords,
     day_off_records:input.dayOffRecords,payroll:input.payroll,payroll_availability:input.payrollAvailability},
     hypotheses,next_steps:steps};

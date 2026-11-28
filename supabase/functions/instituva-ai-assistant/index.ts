@@ -219,7 +219,10 @@ Deno.serve(async (req: Request) => {
       responseConversationContext={mode:"payroll",employee_name:fullname,purpose:"payroll_comparison",
         start_day:windows.current.from,end_day:nextAttendanceDay(windows.current.to),
         previous_start:windows.previous.from,previous_end:nextAttendanceDay(windows.previous.to)};
-      return send({answer:comparison.answer,mode:"payroll",evidence:comparison.evidence,
+      const payrollAnswer=plan.reasoning
+        ? "La recomendación usa solo el cálculo oficial recién consultado. "+comparison.answer
+        : comparison.answer;
+      return send({answer:payrollAnswer,mode:"payroll",evidence:comparison.evidence,
         sources:["payroll_actual [cálculo existente, ejecutado con JWT autorizado]",
           "list_attendance_history [utilizada internamente por payroll_actual]",
           "employee_compensation [resuelta internamente; ninguna tarifa individual expuesta]"],
@@ -783,18 +786,20 @@ Deno.serve(async (req: Request) => {
       dayOffRecords:crosscheck.day_off_schedule_records,
       dayOffWithPunches:crosscheck.day_off_and_punches_same_calendar_day,
       payroll:payrollDay,
-      payrollAvailability
+      payrollAvailability,
+      focus:plan.reasoning?"reasoning":"investigation"
     });
     const carried=plan.purpose==="payroll_comparison"?{
       purpose:"payroll_comparison",
       ...(plan.period?{start_day:plan.period.start,end_day:plan.period.endExclusive}:{}),
       ...(plan.previousPeriod?{previous_start:plan.previousPeriod.start,previous_end:plan.previousPeriod.endExclusive}:{})
     }:{purpose:"attendance"};
+    responseConversationContext={...responseConversationContext,...carried,day};
     return send({answer:related.answer,mode:"attendance",
       evidence:{domain:"attendance",...evidence,payroll_day:related.observed.payroll,payroll_availability:payrollAvailability,hypotheses:related.hypotheses},
       sources,read_only:true,actions_executed:false,diagnostic_contract:"read_only_v1",
       guide_steps:related.next_steps.map(text=>({phase:"verificar",text})),
-      conversation_context:{...responseConversationContext,...carried,day}});
+      conversation_context:responseConversationContext});
     }
     // A permission-filtered snapshot is already prepared. Guidance is static,
     // globally reviewed product knowledge; it never triggers an extra DB read.
@@ -830,7 +835,7 @@ Deno.serve(async (req: Request) => {
     // Deterministic answers for simple aggregates. All existing grants, RLS,
     // tenant checks and atomic quota above have already succeeded.
     // Complex incidents continue to the model with bounded evidence.
-    const directAnswer=verifiedAggregateAnswer(mode,question,snapshot);
+    const directAnswer=plan.reasoning?null:verifiedAggregateAnswer(mode,question,snapshot);
     if(directAnswer)return send({
       answer:directAnswer.answer,mode,evidence,sources,
       read_only:true,actions_executed:false,diagnostic_contract:"read_only_v1",

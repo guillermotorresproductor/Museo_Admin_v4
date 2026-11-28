@@ -10,6 +10,7 @@ export type ConversationPlan={
   purpose:"payroll_comparison"|"attendance"|null;
   period:{start:string;endExclusive:string}|null;
   previousPeriod:{start:string;endExclusive:string}|null;
+  reasoning:boolean;
 };
 const normalized=(s:string)=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
 // Clearly external personal requests are never sent to the model or any data-read route.
@@ -23,6 +24,12 @@ const isContextualFollowup=(q:string)=>{
  if(q.length>110)return false;
  return /^(?:[¿¡]\s*)?(?:y\b|entonces\b|tambien\b|en ese caso\b|de esos\b|de esas\b|los mismos\b|las mismas\b|cuantos hay\b|cuantas hay\b|que ocurre con eso\b|que paso con eso\b|encontraste alguna irregularidad\b|hay alguna irregularidad\b|que debo revisar\b|que significa eso\b|puedes explicar (?:eso|esa diferencia)\b|por que (?:ocurrio|paso eso)\b|que recomiendas\b)/.test(q);
 };
+// A cause, recommendation or resolution question continues the open
+// investigation in whichever module it belongs to. It is not tied to one
+// sentence or one employee. A cold question, with no investigation open,
+// does not become a private lookup.
+const isReasoningFollowup=(q:string,hasInvestigation:boolean)=>hasInvestigation && q.length<=280 &&
+  /\b(?:recomend\w*|suger\w*|propon\w*|solucion\w*|resolv\w*|causas?|por que (?:paso|ocurrio|sucedio)|que debo hacer|que hago|que hacer|como (?:proceder|lo resuelvo|se resuelve|se corrige|corregirlo))\b/.test(q);
 // A reply to the assistant's employee-name request is not a new subject.
 // Reuse only the existing private domain label; authorization, museum and
 // employee identity are always checked again at the server boundary.
@@ -82,6 +89,7 @@ const weekdayDates=(name:string,start:string,endExclusive:string)=>{
 export function planNaturalQuery(question:string,input:Record<string,unknown>,now=new Date()):ConversationPlan {
  const text=normalized(question);
  const context=safeContext(input.conversation_context);
+ const reasoningFollowup=isReasoningFollowup(text,Boolean(context && context.mode!=="product"));
  const explicit=typeof input.mode==="string"?input.mode:"auto";
  const modes=["attendance","finance","collections","inventory","assets","schedules","notifications","product","payroll","staff"];
  if(explicit!=="auto"&&!modes.includes(explicit))throw Error("INVALID_REQUEST");
@@ -180,13 +188,18 @@ export function planNaturalQuery(question:string,input:Record<string,unknown>,no
  }
  if(day && day>today)throw Error("INVALID_REQUEST");
  if(day)range=null;
+ const namesNewPeriod=Boolean(singleDay||weekday||namedWeek||month>=0||/\b(?:hoy|ayer|anteayer)\b/.test(text));
+ if(reasoningFollowup && context?.day && !namesNewPeriod){
+   day=validAttendanceDay(context.day);
+   range=null;
+ }
  const weekdayNamed=Boolean(weekday);
  const incidentFollowup=/\b(?:incidencia|incidente|irregularidad(?:es)?|anomalia(?:s)?)\b/.test(text);
  const asksForDayRecords=/\b(?:registros?|marcaciones?)\b/.test(text) && (Boolean(day)||weekdayNamed) && !finance && !collections && !inventory;
  const continuesPrivate=Boolean(context && (context.mode==="attendance" || context.mode==="payroll"));
  const datedIncident=incidentFollowup && (weekdayNamed || Boolean(day) || hasSpecificPeriod);
  let mode:ConversationPlan["mode"]=explicit==="auto"?
-   ((policyQuestion&&!hasSpecificPeriod)||payrollPolicy?"product":payrollCompare?"payroll":attendance||asksForDayRecords||datedIncident||(continuesPrivate && (incidentFollowup || (weekdayNamed && !finance && !collections && !inventory && !staffCount)))?"attendance":finance?"finance":collections&&inventory?"assets":collections?"collections":inventory?"inventory":schedules?"schedules":notifications?"notifications":staffCount?"staff":context && (isContextualFollowup(text) || (["attendance","payroll"].includes(context.mode) && isEmployeeNameReply(question)))?context.mode as ConversationPlan["mode"]:"product")
+   ((policyQuestion&&!hasSpecificPeriod&&!reasoningFollowup)||payrollPolicy?"product":payrollCompare?"payroll":attendance||asksForDayRecords||datedIncident||(continuesPrivate && !reasoningFollowup && (incidentFollowup || (weekdayNamed && !finance && !collections && !inventory && !staffCount)))?"attendance":finance?"finance":collections&&inventory?"assets":collections?"collections":inventory?"inventory":schedules?"schedules":notifications?"notifications":staffCount?"staff":context && (isContextualFollowup(text) || reasoningFollowup || (["attendance","payroll"].includes(context.mode) && isEmployeeNameReply(question)))?context.mode as ConversationPlan["mode"]:"product")
    :explicit as ConversationPlan["mode"];
  if(/\b(cuanto representa|cuanto cobrar|pago de nomina|salario|tarifa por hora)\b/.test(text) && explicit==="auto" && !payrollCompare)
    mode="product"; // No wage or payroll transaction inference from attendance.
@@ -206,5 +219,5 @@ export function planNaturalQuery(question:string,input:Record<string,unknown>,no
  const purpose:ConversationPlan["purpose"]=mode==="product"?null:mode==="payroll"||carriedPayroll?"payroll_comparison":mode==="attendance"?"attendance":null;
  const period=purpose==="payroll_comparison"&&context?.start_day&&context.end_day?{start:context.start_day,endExclusive:context.end_day}:null;
  const previousPeriod=purpose==="payroll_comparison"&&context?.previous_start&&context.previous_end?{start:context.previous_start,endExclusive:context.previous_end}:null;
- return {mode,employeeName,day,range,attendanceIntent,financeYear:mode==="finance"?(context?.year??null):null,purpose,period,previousPeriod};
+ return {mode,employeeName,day,range,attendanceIntent,financeYear:mode==="finance"?(context?.year??null):null,purpose,period,previousPeriod,reasoning:mode!=="product"&&reasoningFollowup};
 }
