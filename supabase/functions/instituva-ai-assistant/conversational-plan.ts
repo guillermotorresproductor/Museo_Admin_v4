@@ -148,21 +148,35 @@ export function planNaturalQuery(question:string,input:Record<string,unknown>,no
    if(boundedPeriod(start,end))range={start,endExclusive:end};
  }
  const weekday=text.match(/\b(lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b/);
- if(!day && weekday && context?.start_day && context.end_day){
-   const previous=/\bsemana\s+pasada\b/.test(text) && context.previous_start && context.previous_end;
-   const start=previous?context.previous_start:context.start_day;
-   const end=previous?context.previous_end:context.end_day;
-   const hits=weekdayDates(weekday[1],start,end);
-   const past=hits.filter(item=>item<=today);
-   if(hits.length>0 && past.length===0)throw Error("INVALID_REQUEST");
-   if(past.length===1)day=past[0];
+ const namedWeek=/\bsemana\s+pasada\b/.test(text)?"previous":/\besta\s+semana\b/.test(text)?"current":"";
+ if(!day && weekday){
+   let start="";
+   let end="";
+   if(namedWeek==="previous" && context?.previous_start && context.previous_end){
+     start=context.previous_start;end=context.previous_end;
+   }else if(!namedWeek && context?.start_day && context.end_day){
+     start=context.start_day;end=context.end_day;
+   }else if(namedWeek){
+     const mondayOffset=(new Date(today+"T00:00:00Z").getUTCDay()+6)%7;
+     const thisMonday=Date.parse(today+"T00:00:00Z")-mondayOffset*86400000;
+     const startMs=namedWeek==="previous"?thisMonday-7*86400000:thisMonday;
+     const endMs=namedWeek==="previous"?thisMonday:Date.parse(nextAttendanceDay(today)+"T00:00:00Z");
+     start=new Date(startMs).toISOString().slice(0,10);
+     end=new Date(endMs).toISOString().slice(0,10);
+   }
+   if(start&&end){
+     const hits=weekdayDates(weekday[1],start,end);
+     const past=hits.filter(item=>item<=today);
+     if(hits.length>0 && past.length===0)throw Error("INVALID_REQUEST");
+     if(past.length===1)day=past[0];
+   }
  }
  if(!day){
    const specific=text.match(/\b(20\d{2}-\d{2}-\d{2})\b/);
    if(specific)day=validAttendanceDay(specific[1]);
    else if(/\bayer\b/.test(text))day=validAttendanceDay(new Date(Date.parse(today+"T00:00:00Z")-86400000).toISOString().slice(0,10));
    else if(/\bhoy\b/.test(text))day=today;
-   else if(context?.day && !range)day=validAttendanceDay(context.day);
+   else if(context?.day && !range && !(weekday && namedWeek))day=validAttendanceDay(context.day);
  }
  if(day && day>today)throw Error("INVALID_REQUEST");
  if(day)range=null;
