@@ -19,7 +19,8 @@ import { summarizeAttendanceScheduleCrosscheck } from "./attendance-schedule-cro
 import { resolveEffectiveAttendanceEvents } from "./attendance-event-corrections.ts";
 import {planNaturalQuery,isClearlyExternalQuestion} from "./conversational-plan.ts";
 import {summarizeAttendancePeriod} from "./attendance-range-summary.ts";
-import {comparisonWindows,compareAuthorizedPayroll} from "./payroll-comparison.ts";
+import {comparisonWindows,compareAuthorizedPayroll,weekContaining,authorizedPayrollDay} from "./payroll-comparison.ts";
+import {explainDayInvestigation} from "./day-investigation.ts";
 const send = (body:unknown,status=200) => new Response(JSON.stringify(body),{status,headers:{...corsHeaders,"Content-Type":"application/json","Cache-Control":"no-store"}});
 
 // INSTITUVA AI v1: closed query vocabulary, read-only, opt-in per tenant.
@@ -215,7 +216,9 @@ Deno.serve(async (req: Request) => {
       const fullname=clean(selected.first_name+" "+selected.last_name,120);
       const comparison=compareAuthorizedPayroll(recent.data,earlier.data,
         selected.id,fullname,windows);
-      responseConversationContext={mode:"payroll",employee_name:fullname};
+      responseConversationContext={mode:"payroll",employee_name:fullname,purpose:"payroll_comparison",
+        start_day:windows.current.from,end_day:nextAttendanceDay(windows.current.to),
+        previous_start:windows.previous.from,previous_end:nextAttendanceDay(windows.previous.to)};
       return send({answer:comparison.answer,mode:"payroll",evidence:comparison.evidence,
         sources:["payroll_actual [cálculo existente, ejecutado con JWT autorizado]",
           "list_attendance_history [utilizada internamente por payroll_actual]",
@@ -752,6 +755,46 @@ Deno.serve(async (req: Request) => {
       previous_open_entries:(snapshot.previous_open_entries as unknown[]).length};
     sources=["attendance_events","attendance_operational_alerts","employee_shifts","employee_time_entries",
       "attendance_attempts [solo conteos por resultado; sin datos de presencia]"];
+    let payrollDay:ReturnType<typeof authorizedPayrollDay>=null;
+    let payrollAvailability:"read"|"no_permission"|"no_line"|"unavailable"="unavailable";
+    const payGrant=await caller.rpc("has_permission",{requested_permission:"compensation.read"});
+    if(payGrant.error||payGrant.data!==true)payrollAvailability="no_permission";
+    else{
+      try{
+        const week=weekContaining(day);
+        const payroll=await caller.rpc("payroll_actual",{p_from:week.from,p_to:week.to});
+        if(payroll.error)payrollAvailability="unavailable";
+        else{
+          payrollDay=authorizedPayrollDay(payroll.data,employee.id,day,week.from,week.to);
+          payrollAvailability=payrollDay?"read":"no_line";
+        }
+      }catch{payrollAvailability="unavailable";}
+    }
+    if(payrollAvailability==="read")sources.push("payroll_actual [cálculo oficial del día, con JWT autorizado; ninguna tarifa expuesta]");
+    const related=explainDayInvestigation({
+      employeeName:String(responseConversationContext.employee_name),
+      day,
+      shifts:safeShifts.map(shift=>({status:String(shift.status),start:shift.starts_at??null,end:shift.ends_at??null})),
+      punchCount:effectiveEvents.length,
+      supersededCount,
+      activeAlerts:alertStateCounts.active_alerts,
+      rejectedAttempts:attemptCounts.rejected_attempts,
+      scheduledRecords:crosscheck.scheduled_shift_records,
+      dayOffRecords:crosscheck.day_off_schedule_records,
+      dayOffWithPunches:crosscheck.day_off_and_punches_same_calendar_day,
+      payroll:payrollDay,
+      payrollAvailability
+    });
+    const carried=plan.purpose==="payroll_comparison"?{
+      purpose:"payroll_comparison",
+      ...(plan.period?{start_day:plan.period.start,end_day:plan.period.endExclusive}:{}),
+      ...(plan.previousPeriod?{previous_start:plan.previousPeriod.start,previous_end:plan.previousPeriod.endExclusive}:{})
+    }:{purpose:"attendance"};
+    return send({answer:related.answer,mode:"attendance",
+      evidence:{domain:"attendance",...evidence,payroll_day:related.observed.payroll,payroll_availability:payrollAvailability,hypotheses:related.hypotheses},
+      sources,read_only:true,actions_executed:false,diagnostic_contract:"read_only_v1",
+      guide_steps:related.next_steps.map(text=>({phase:"verificar",text})),
+      conversation_context:{...responseConversationContext,...carried,day}});
     }
     // A permission-filtered snapshot is already prepared. Guidance is static,
     // globally reviewed product knowledge; it never triggers an extra DB read.

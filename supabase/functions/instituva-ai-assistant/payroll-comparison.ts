@@ -163,3 +163,27 @@ export function compareAuthorizedPayroll(current:unknown,previous:unknown,employ
     current_exception_days:dayEvidence.exception_days_current,
     previous_exception_days:dayEvidence.exception_days_previous}};
 }
+// The Monday–Sunday week that contains one authorized day, never past the
+// caller's local today. payroll_actual remains the only calculation.
+export function weekContaining(day:string,now=new Date()){
+  const target=validAttendanceDay(day);
+  const parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/Puerto_Rico",
+    year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(now);
+  const part=(kind:string)=>parts.find(item=>item.type===kind)?.value||"";
+  const today=part("year")+"-"+part("month")+"-"+part("day");
+  validAttendanceDay(today);
+  if(target>today)throw Error("INVALID_REQUEST");
+  const utc=new Date(target+"T00:00:00Z");
+  const monday=new Date(utc.getTime()-((utc.getUTCDay()+6)%7)*86400000);
+  const sunday=new Date(monday.getTime()+6*86400000);
+  const sundayText=date(sunday);
+  return {from:date(monday),to:sundayText>today?today:sundayText};
+}
+export function authorizedPayrollDay(payload:unknown,employeeId:string,day:string,from:string,to:string){
+  const target=validAttendanceDay(day);
+  const row=onlyEmployee(payload,employeeId);
+  if(!row)return null;
+  const found=safeDaily(row,from,to).find(item=>item.day===target);
+  if(!found)return null;
+  return {state:found.state,amount:found.amount,workedMinutes:found.worked_minutes,approvedMinutes:found.approved_minutes};
+}
