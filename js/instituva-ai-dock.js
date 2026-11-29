@@ -78,7 +78,7 @@
   header.className="ai-dock-header";
   const heading=document.createElement("div");
   const title=document.createElement("strong");
-  title.textContent="Asistencia";
+  title.textContent="Instituva Asistencia IA";
   const subtitle=document.createElement("span");
   subtitle.textContent="Consulta autorizada · Solo lectura";
   heading.append(title,subtitle);
