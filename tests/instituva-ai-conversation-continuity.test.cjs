@@ -32,7 +32,7 @@ test("session state discarded at logout or authorization revocation",()=>{
 test("dock automatically reopens after navigating the same tab",()=>{
   assert.match(dock,/sessionStorage\.setItem\(dockStateKey,open\?"1":"0"\)/);
   assert.match(dock,/sessionStorage\.getItem\(dockStateKey\)==="1"\)setOpen\(true\)/);
-  assert.match(app,/js\/instituva-ai-dock\.js\?v=20261129-assistance-1/);
+  assert.match(app,/js\/instituva-ai-dock\.js\?v=20261129-assistance-2/);
   assert.match(html,/js\/instituva-ai\.js\?v=20261129-assistance-1/);
 });
 test("server still receives current query only, not conversation history",()=>{
