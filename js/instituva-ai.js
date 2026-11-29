@@ -61,7 +61,7 @@ function bindInstituvaAi() {
     article.className="ai-chat-message ai-chat-message--"+(role==="user"?"user":"assistant");
     const heading=document.createElement("p");
     heading.className="ai-chat-speaker";
-    heading.textContent=role==="user"?"Tú":"INSTITUVA AI";
+    heading.textContent=role==="user"?"Tú":"Asistencia";
     const text=document.createElement("p");
     text.className="ai-chat-body";
     text.textContent=(role==="assistant"?historyAnswer(message):String(message)).slice(0,14000);
