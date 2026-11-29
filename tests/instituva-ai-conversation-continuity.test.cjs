@@ -32,8 +32,8 @@ test("session state discarded at logout or authorization revocation",()=>{
 test("dock automatically reopens after navigating the same tab",()=>{
   assert.match(dock,/sessionStorage\.setItem\(dockStateKey,open\?"1":"0"\)/);
   assert.match(dock,/sessionStorage\.getItem\(dockStateKey\)==="1"\)setOpen\(true\)/);
-  assert.match(app,/js\/instituva-ai-dock\.js\?v=20261127-approved-orb-3/);
-  assert.match(html,/js\/instituva-ai\.js\?v=20261128-investigation-1/);
+  assert.match(app,/js\/instituva-ai-dock\.js\?v=20261129-assistance-1/);
+  assert.match(html,/js\/instituva-ai\.js\?v=20261129-assistance-1/);
 });
 test("server still receives current query only, not conversation history",()=>{
   assert.match(ai,/const request=\{mode:queryMode,question\}/);
@@ -41,27 +41,28 @@ test("server still receives current query only, not conversation history",()=>{
   assert.match(ai,/read_only/);
 });
 
-test("floating Instituva AI orb replaces pill and disappears when chat opens",()=>{
-  assert.match(dock,/ai-dock-launch-mark/);
-  assert.match(dock,/textPath\.textContent="INSTITUVA AI"/);
+test("floating ASISTENCIA pill is brand-free and disappears when chat opens",()=>{
+  assert.match(dock,/button\("ASISTENCIA","ai-dock-launch"\)/);
+  assert.doesNotMatch(dock,/instituva-ai-symbol\.svg|ai-dock-launch-mark|textPath/);
   assert.match(dock,/launch\.hidden=open/);
   assert.match(dock,/panel\.hidden=!open/);
   assert.match(dock,/launch\.addEventListener\("click",\(\)=>setOpen\(true\)\)/);
-  const style=fs.readFileSync("css/instituva-ai-dock.css","utf8");
-  assert.match(style,/animation: ai-dock-float/);
-  assert.match(style,/prefers-reduced-motion/);
-  assert.doesNotMatch(style,/background:\s*#124f38/);
-});
-
-test("approved orb uses original emblem styling and clear safe offsets",()=>{
   const css=fs.readFileSync("css/instituva-ai-dock.css","utf8");
-  const symbol=fs.readFileSync("assets/brand/instituva-ai-symbol.svg","utf8");
-  assert.match(css,/right: 45px; bottom: 65px/);
-  assert.match(css,/right: max\(25px, env\(safe-area-inset-right/);
-  assert.match(css,/@keyframes ai-dock-float/);
-  assert.match(symbol,/id="iv-silver"/);
-  assert.match(symbol,/id="iv-cyan"/);
-  assert.match(dock,/instituva-ai-symbol\.svg\?v=20261127-approved-orb-3/);
+  assert.match(css,/border-radius: 999px/);
+  assert.match(css,/background: #fff/);
+  assert.match(css,/focus-visible/);
+});
+test("rounded floating panel retains responsive safe offsets and does not displace dashboard",()=>{
+  const css=fs.readFileSync("css/instituva-ai-dock.css","utf8");
+  assert.match(css,/right: max\(20px, env\(safe-area-inset-right/);
+  assert.match(css,/bottom: max\(20px, env\(safe-area-inset-bottom/);
+  assert.match(css,/border-radius: 20px/);
+  assert.match(css,/box-shadow:/);
+  assert.match(css,/100dvh - 16px/);
+  assert.doesNotMatch(css,/body\.ai-dock-open\s+\.main-area|margin-right:/);
   assert.match(dock,/launch\.hidden=open/);
   assert.match(dock,/panel\.hidden=!open/);
+  assert.match(dock,/close\.addEventListener\("click",\(\)=>setOpen\(false\)\)/);
+  assert.match(dock,/iframe\.referrerPolicy="same-origin"/);
+  assert.match(dock,/expand\.setAttribute\("aria-pressed",String\(expanded\)\)/);
 });

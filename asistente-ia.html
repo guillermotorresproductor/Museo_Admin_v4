@@ -179,6 +179,7 @@
       [data-instituva-ai] .ai-chat-composer-actions .submit-button { width:auto; }
       body.ai-popout-window [data-instituva-ai] { padding:12px; }
     }
+    body.ai-embedded-frame .ai-chat-heading { display:none; }
   </style>
   <script>
     // Fail visibly and closed if an authenticated assistant cannot initialize.
@@ -191,7 +192,7 @@
         const section = document.createElement("section");
         section.className = "card panel";
         const title = document.createElement("h2");
-        title.textContent = "No se pudo abrir INSTITUVA AI";
+        title.textContent = "No se pudo abrir Asistencia";
         const info = document.createElement("p");
         info.textContent = "El chat no terminó de inicializarse. Cierra el panel, actualiza el Dashboard y vuelve a abrirlo. Si persiste, informa al administrador.";
         section.append(title, info);
@@ -211,7 +212,7 @@
         <section class="card panel section-stack" data-instituva-ai>
           
           <div class="ai-chat-heading">
-            <h2>INSTITUVA <span class="ai-title-accent">AI</span></h2>
+            <h2>Asistencia</h2>
             <span class="ai-readonly-tag"><span class="ai-status-dot" aria-hidden="true"></span> Solo lectura</span>
           </div>
           <form class="form-grid" data-ai-form>
@@ -231,21 +232,21 @@
             <div data-ai-finance hidden style="display:none">
               <input name="year" type="number">
             </div>
-            <div class="ai-chat-thread" data-ai-thread role="log" aria-label="Conversación temporal con INSTITUVA">
+            <div class="ai-chat-thread" data-ai-thread role="log" aria-label="Conversación temporal de asistencia">
               <div data-ai-history>
                 <article class="ai-chat-message ai-chat-message--assistant" data-ai-welcome>
-                  <p class="ai-chat-speaker">INSTITUVA AI</p>
+                  <p class="ai-chat-speaker">Asistencia</p>
                   <p class="ai-chat-body">¿En qué puedo ayudarte?</p>
                 </article>
               </div>
               <section class="ai-chat-reply section-stack" data-ai-employee-choices hidden>
-                <h3>INSTITUVA AI</h3>
+                <h3>Asistencia</h3>
                 <p data-ai-choices-question></p>
                 <div data-ai-choices-list></div>
                 <p class="field-hint">Solo empleados autorizados de tu museo. Seleccionar un nombre no modifica registros.</p>
               </section>
               <section class="ai-chat-reply section-stack" data-ai-result hidden>
-                <h3 class="ai-result-heading">INSTITUVA AI</h3>
+                <h3 class="ai-result-heading">Asistencia</h3>
                 <div data-ai-answer></div>
                 <div data-ai-answer-formatted hidden></div>
                 <p class="field-hint" data-ai-evidence></p>
@@ -272,7 +273,7 @@
   <script src="js/config.js?v=20261126-ai-frame-3"></script>
   <script src="js/time-format.js?v=us-time-20261028"></script>
   <script src="js/services/supabase.js?v=external-accountant-20261123"></script>
-  <script src="js/instituva-ai.js?v=20261128-investigation-1"></script>
+  <script src="js/instituva-ai.js?v=20261129-assistance-1"></script>
   <script src="js/app.js?v=20261126-ai-frame-3"></script>
 </body>
 </html>

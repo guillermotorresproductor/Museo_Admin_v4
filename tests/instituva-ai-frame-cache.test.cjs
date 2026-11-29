@@ -9,13 +9,13 @@ test("iframe HTML loads a fresh assistant app and config",()=>{
   for(const asset of ["js/config.js","js/app.js"]) {
     assert.match(html,new RegExp(asset.replaceAll(".","\\.")+"\\?v=20261126-ai-frame-3"));
   }
-  assert.match(html,/js\/instituva-ai\.js\?v=20261128-investigation-1/);
-  assert.match(dock,/searchParams\.set\("ai_ui","20261126-modern-chat-1"\)/);
+  assert.match(html,/js\/instituva-ai\.js\?v=20261129-assistance-1/);
+  assert.match(dock,/searchParams\.set\("ai_ui","20261129-assistance-1"\)/);
 });
 test("fail-closed fallback does not expose an unauthenticated chat",()=>{
   assert.match(html,/if \(document\.body\?\.classList\.contains\("app-ready"\)\) return;/);
   assert.match(html,/main\.replaceChildren\(section\);/);
-  assert.match(html,/No se pudo abrir INSTITUVA AI/);
+  assert.match(html,/No se pudo abrir Asistencia/);
   assert.doesNotMatch(html,/sk-proj-|SUPABASE_SERVICE_ROLE_KEY/);
 });
 test("production still restricts AI to four approved roles",()=>{
