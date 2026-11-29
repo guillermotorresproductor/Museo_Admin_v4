@@ -32,14 +32,14 @@
     url.searchParams.set("environment",museoEnvironment.name);
     url.searchParams.set("context",context);
     // Force fresh assistant HTML after a verified production hotfix.
-    url.searchParams.set("ai_ui","20261126-modern-chat-1");
+    url.searchParams.set("ai_ui","20261129-send-blue-1");
     url.searchParams.set(popup ? "popup" : "dock","1");
     return url.href;
   };
 
   const stylesheet=document.createElement("link");
   stylesheet.rel="stylesheet";
-  stylesheet.href="css/instituva-ai-dock.css?v=20261127-approved-orb-3";
+  stylesheet.href="css/instituva-ai-dock.css?v=20261129-assistance-1";
   document.head.appendChild(stylesheet);
 
   const button=(label,cssClass)=>{
@@ -49,52 +49,36 @@
     node.textContent=label;
     return node;
   };
-  // Compact floating launcher: brand emblem + curved name, no fixed green pill.
-  // Purely presentational; existing authentication and iframe gates are unchanged.
-  const launch=button("","ai-dock-launch");
-  const mark=document.createElement("span");
-  mark.className="ai-dock-launch-mark";
-  mark.setAttribute("aria-hidden","true");
-  const symbol=document.createElement("img");
-  symbol.className="ai-dock-launch-symbol";
-  symbol.src="assets/brand/instituva-ai-symbol.svg?v=20261127-approved-orb-3";
-  symbol.alt="";
-  symbol.setAttribute("aria-hidden","true");
-  mark.appendChild(symbol);
+  // Generic chat symbol and visible label; no brand logo.
+  const launch=button("ASISTENCIA","ai-dock-launch");
   const svgNs="http://www.w3.org/2000/svg";
-  const arc=document.createElementNS(svgNs,"svg");
-  arc.setAttribute("class","ai-dock-launch-arc");
-  arc.setAttribute("viewBox","0 0 120 120");
-  arc.setAttribute("aria-hidden","true");
-  const defs=document.createElementNS(svgNs,"defs");
-  const curve=document.createElementNS(svgNs,"path");
-  curve.id="ai-dock-launch-curve";
-  curve.setAttribute("d","M 18,69 A 42,42 0 0,1 102,69");
-  defs.appendChild(curve);
-  const textNode=document.createElementNS(svgNs,"text");
-  const textPath=document.createElementNS(svgNs,"textPath");
-  textPath.setAttribute("href","#ai-dock-launch-curve");
-  textPath.setAttribute("startOffset","50%");
-  textPath.setAttribute("text-anchor","middle");
-  textPath.textContent="INSTITUVA AI";
-  textNode.appendChild(textPath);
-  arc.append(defs,textNode);
-  launch.append(mark,arc);
+  const icon=document.createElementNS(svgNs,"svg");
+  icon.setAttribute("viewBox","0 0 24 24");
+  icon.setAttribute("fill","none");
+  icon.setAttribute("stroke","currentColor");
+  icon.setAttribute("stroke-width","1.7");
+  icon.setAttribute("stroke-linecap","round");
+  icon.setAttribute("stroke-linejoin","round");
+  icon.setAttribute("aria-hidden","true");
+  const path=document.createElementNS(svgNs,"path");
+  path.setAttribute("d","M20 11.5a7.5 7.5 0 0 1-7.5 7.5H9l-5 3 1.5-6A7.5 7.5 0 0 1 4 11.5 7.5 7.5 0 0 1 11.5 4h1a7.5 7.5 0 0 1 7.5 7.5Z M8 10h8 M8 14h5");
+  icon.appendChild(path);
+  launch.prepend(icon);
   launch.dataset.aiDockLaunch="";
   launch.setAttribute("aria-controls","instituva-ai-dock");
   launch.setAttribute("aria-expanded","false");
-  launch.setAttribute("aria-label","Abrir asistente INSTITUVA sin salir de este módulo");
+  launch.setAttribute("aria-label","Abrir asistencia sin salir de este módulo");
 
   const panel=document.createElement("aside");
   panel.id="instituva-ai-dock";
   panel.className="ai-dock-panel";
   panel.hidden=true;
-  panel.setAttribute("aria-label","Asistente INSTITUVA, panel lateral");
+  panel.setAttribute("aria-label","Asistencia, panel flotante");
   const header=document.createElement("div");
   header.className="ai-dock-header";
   const heading=document.createElement("div");
   const title=document.createElement("strong");
-  title.textContent="INSTITUVA AI";
+  title.textContent="Instituva Asistencia IA";
   const subtitle=document.createElement("span");
   subtitle.textContent="Consulta autorizada · Solo lectura";
   heading.append(title,subtitle);
@@ -108,7 +92,7 @@
   header.append(heading,controls);
   const iframe=document.createElement("iframe");
   iframe.dataset.aiDockFrame="";
-  iframe.title="Asistente conversacional INSTITUVA, sesión actual";
+  iframe.title="Asistencia conversacional, sesión actual";
   iframe.referrerPolicy="same-origin";
   iframe.loading="lazy";
   // Iframe remains mounted when minimized, preserving in-page conversation.

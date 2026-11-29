@@ -29,7 +29,7 @@ test("selected name ambiguity and backend authorizations are retained",()=>{
  assert.match(js,/request\.employee_id=selectedId/);
  assert.match(js,/body\.diagnostic_contract!=="read_only_v1"/);
  assert.match(js,/body\.read_only!==true \|\| body\.actions_executed!==false/);
- assert.match(html,/js\/instituva-ai\.js\?v=20261127-payroll-comparison-1/);
+ assert.match(html,/js\/instituva-ai\.js\?v=20261129-assistance-1/);
 });
 
 
@@ -47,7 +47,20 @@ test("modernized chat presentation stays within assistant-specific selectors",()
  assert.match(html,/ai-visually-hidden/);
  assert.match(html,/data-ai-sources-details/);
  assert.match(html,/aria-label="Enviar mensaje"/);
- assert.match(html,/20261127-payroll-comparison-1/);
+ assert.match(html,/20261129-assistance-1/);
+ assert.match(html,/>Enviar <span aria-hidden="true">↑<\/span>/);
+ assert.match(html,/ai-chat-composer-actions \.submit-button \{[\s\S]*?background:#0096FF/);
+ assert.match(html,/ai-chat-composer-actions \.submit-button:hover \{[^}]*background:#007EE6/);
+ assert.match(html,/ai-chat-composer-actions \.submit-button:active \{[^}]*background:#006FD0/);
+ assert.match(html,/ai-chat-composer-actions \.submit-button:disabled[\s\S]*?background:#8CCBFF/);
+ assert.match(html,/height:28px; min-height:28px; max-height:28px/);
+ assert.match(html,/padding:0 12px/);
+ assert.match(html,/font-size:13px; font-weight:500/);
+ assert.match(html,/border-radius:6px/);
+ assert.match(html,/width:fit-content; min-width:0/);
+ assert.match(html,/submit-button:focus-visible/);
+ assert.match(html,/@media \(pointer:coarse\)/);
+ assert.doesNotMatch(html,/min-width:100px|#185b46|#104732/);
 });
 
 test("diagnostic history has conversational presentation without changing source contract",()=>{
