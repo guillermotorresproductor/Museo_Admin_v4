@@ -48,6 +48,19 @@ test("modernized chat presentation stays within assistant-specific selectors",()
  assert.match(html,/data-ai-sources-details/);
  assert.match(html,/aria-label="Enviar mensaje"/);
  assert.match(html,/20261129-assistance-1/);
+ assert.match(html,/>Enviar <span aria-hidden="true">↑<\/span>/);
+ assert.match(html,/ai-chat-composer-actions \.submit-button \{[\s\S]*?background:#0096FF/);
+ assert.match(html,/ai-chat-composer-actions \.submit-button:hover \{[^}]*background:#007EE6/);
+ assert.match(html,/ai-chat-composer-actions \.submit-button:active \{[^}]*background:#006FD0/);
+ assert.match(html,/ai-chat-composer-actions \.submit-button:disabled[\s\S]*?background:#8CCBFF/);
+ assert.match(html,/height:28px; min-height:28px; max-height:28px/);
+ assert.match(html,/padding:0 12px/);
+ assert.match(html,/font-size:13px; font-weight:500/);
+ assert.match(html,/border-radius:6px/);
+ assert.match(html,/width:fit-content; min-width:0/);
+ assert.match(html,/submit-button:focus-visible/);
+ assert.match(html,/@media \(pointer:coarse\)/);
+ assert.doesNotMatch(html,/min-width:100px|#185b46|#104732/);
 });
 
 test("diagnostic history has conversational presentation without changing source contract",()=>{
