@@ -16,6 +16,10 @@ export type ConversationPlan={
   institutional:boolean;
   // Both intents: explain the procedure, then investigate the named instance.
   procedure:boolean;
+  // A museum-wide count, not one person's record.
+  collective:boolean;
+  // How many people are on payroll, not one employee's attendance or a comparison.
+  payrollHeadcount:boolean;
 };
 const normalized=(s:string)=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
 // Clearly external personal requests are never sent to the model or any data-read route.
@@ -98,19 +102,33 @@ export function planNaturalQuery(question:string,input:Record<string,unknown>,no
  const explicit=typeof input.mode==="string"?input.mode:"auto";
  const modes=["attendance","finance","collections","inventory","assets","schedules","notifications","product","payroll","staff"];
  if(explicit!=="auto"&&!modes.includes(explicit))throw Error("INVALID_REQUEST");
- const payrollPolicy=/\b(?:como se calcula|como funciona|reglas de|procedimiento de|politica de)\s+(?:la\s+)?nomina\b/.test(text);
- const payrollCompare=/\bnomina\b/.test(text) &&
-   /\b(?:mayor|menor|mas|menos|diferencia|diferente|aumento|aumento|comparar|comparacion|esta semana|semana pasada)\b/.test(text);
- const attendance=/\b(?:horas?\s+trabajad[ao]s?|trabaj[oó]|ponch\w*|asistencia|almuerzo|llegad\w*|llego tarde|llegaron tarde|tardanz\w*|jornad\w*|entrad\w*|salid\w*|turno trabajado|nomina|horas adicionales|sobretiempo|ausencia(?:s)?|ausente(?:s)?|falt[oó])\b/.test(text) ||
-   /\b(cuantas|cuantos)\s+(horas|dias)\b/.test(text);
- const finance=/\b(presupuesto|ingresos|gastos|balance|finanzas|cuentas por pagar)\b/.test(text);
- const collections=/\b(colecciones|piezas museograficas|obras de la coleccion)\b/.test(text);
- const inventory=/\b(inventario|equipos|mobiliario|activos fisicos)\b/.test(text);
- const schedules=/\b(horarios|turnos programados|solapamientos)\b/.test(text);
- const notifications=/\b(notificaciones|avisos internos|mis alertas)\b/.test(text);
+ // An explicit correction drops the previous interpretation. Domain words that
+ // only appear inside that denial are not a new selection.
+ const rejectsPrior=/\b(?:no\s+(?:es|era|quise\s+decir|me\s+refiero|te\s+pedi|pregunte)|me\s+referia|corrijo|te\s+equivoc|mal\s+interpret|olvida\s+(?:eso|la\s+asistencia|el\s+empleado|esa\s+interpretacion))\b/.test(text);
+ const subject=rejectsPrior?text
+   .replace(/\bno\s+(?:es|era)\s+(?:eso|asistencia|la\s+asistencia|un\s+empleado|una\s+persona|nomina|la\s+nomina|finanzas|inventario|colecciones|horarios)\b/g," ")
+   .replace(/\b(?:no\s+(?:quise\s+decir|me\s+refiero(?:\s+a)?|te\s+pedi|pregunte(?:\s+eso)?)|me\s+referia(?:\s+a)?|corrijo|te\s+equivoc\w*|mal\s+interpret\w*|olvida\s+(?:eso|la\s+asistencia|el\s+empleado|esa\s+interpretacion))\b/g," ")
+   :text;
+ const payrollPolicy=/\b(?:como se calcula|como funciona|reglas de|procedimiento de|politica de)\s+(?:la\s+)?nomina\b/.test(subject);
+ const payrollCompare=/\bnomina\b/.test(subject) &&
+   /\b(?:mayor|menor|mas|menos|diferencia|diferente|aumento|comparar|comparacion|esta semana|semana pasada)\b/.test(subject);
+ const attendance=/\b(?:horas?\s+trabajad[ao]s?|trabaj[oó]|ponch\w*|asistencia|almuerzo|llegad\w*|llego tarde|llegaron tarde|tardanz\w*|jornad\w*|entrad\w*|salid\w*|turno trabajado|horas adicionales|sobretiempo|ausencia(?:s)?|ausente(?:s)?|falt[oó])\b/.test(subject) ||
+   /\b(cuantas|cuantos)\s+(horas|dias)\b/.test(subject);
+ const finance=/\b(presupuest\w*|ingresos|gastos|balance|finanzas|cuentas por pagar)\b/.test(subject);
+ const collections=/\b(colecciones|piezas museograficas|obras de la coleccion)\b/.test(subject);
+ const inventory=/\b(inventario|equipos|mobiliario|activos fisicos)\b/.test(subject);
+ const schedules=/\b(horarios|turnos programados|solapamientos)\b/.test(subject);
+ const notifications=/\b(notificaciones|avisos internos|mis alertas)\b/.test(subject);
  // Aggregate personnel totals only. Never infer access to individual employee records.
- const staffCount=/\b(?:empleados|empleadas|personal|plantilla)\b/.test(text) &&
-   /\b(?:cuantos|cuantas|cantidad|total|numero|activos|activas|inactivos|inactivas|registrados|registradas)\b/.test(text);
+ const staffCount=/\b(?:empleados|empleadas|personal|plantilla)\b/.test(subject) &&
+   /\b(?:cuantos|cuantas|cantidad|total|numero|activos|activas|inactivos|inactivas|registrados|registradas)\b/.test(subject);
+ // A count of people is collective. It does not identify one employee.
+ const namedPerson=/\b(?:de|del)\s+[\p{Lu}][\p{L}\p{M}.'-]{1,40}/u.test(question);
+ const collective=/\b(?:cuantos|cuantas|cantidad|numero)\b/.test(subject) &&
+   /\b(?:empleados|empleadas|personal|plantilla)\b/.test(subject) && !namedPerson;
+ const payrollHeadcount=collective && /\bnomina\b/.test(subject) && !payrollCompare;
+ const attendanceHeadcount=collective && !payrollHeadcount &&
+   /\b(?:falt\w*|ausenc\w*|ausente\w*|ponch\w*|asistencia|jornad\w*|llegad\w*|tardanz\w*|trabaj\w*|almuerzo|entrada\w*|salida\w*)\b/.test(subject);
  // Questions about the general correction policy do not authorize a private
  // employee lookup. Date-specific requests retain the guarded attendance route.
  const policyQuestion=/\b(?:quien(?:es)?|por que|porque|permiso(?:s)?|autorizad\w*|regla(?:s)?|politica(?:s)?|procedimiento(?:s)?|puede(?:n)?|debe(?:n)?)\b/.test(text) &&
@@ -157,7 +175,7 @@ export function planNaturalQuery(question:string,input:Record<string,unknown>,no
    const todayExclusive=nextAttendanceDay(today);
    if(start>=todayExclusive)throw Error("INVALID_REQUEST");
    range={start,endExclusive:requestedEnd>todayExclusive?todayExclusive:requestedEnd};
- }else if(context && (context.mode==="attendance" || context.mode==="payroll") && context.start_day && context.end_day &&
+ }else if(!rejectsPrior && !payrollHeadcount && context && (context.mode==="attendance" || context.mode==="payroll") && context.start_day && context.end_day &&
      !/\b(hoy|ayer|fecha|dia\s+\d{1,2})\b/.test(text)){
    const start=validAttendanceDay(context.start_day);
    const end=validAttendanceDay(context.end_day);
@@ -192,7 +210,7 @@ export function planNaturalQuery(question:string,input:Record<string,unknown>,no
    if(specific)day=validAttendanceDay(specific[1]);
    else if(/\bayer\b/.test(text))day=validAttendanceDay(new Date(Date.parse(today+"T00:00:00Z")-86400000).toISOString().slice(0,10));
    else if(/\bhoy\b/.test(text))day=today;
-   else if(context?.day && !range && !(weekday && namedWeek))day=validAttendanceDay(context.day);
+   else if(!rejectsPrior && !payrollHeadcount && context?.day && !range && !(weekday && namedWeek))day=validAttendanceDay(context.day);
  }
  if(day && day>today)throw Error("INVALID_REQUEST");
  if(day)range=null;
@@ -210,10 +228,10 @@ export function planNaturalQuery(question:string,input:Record<string,unknown>,no
  const generalProcedure=institutional&&!concreteCase&&!reasoningFollowup;
  const incidentFollowup=/\b(?:incidencia|incidente|irregularidad(?:es)?|anomalia(?:s)?)\b/.test(text);
  const asksForDayRecords=/\b(?:registros?|marcaciones?)\b/.test(text) && (Boolean(day)||weekdayNamed) && !finance && !collections && !inventory;
- const continuesPrivate=Boolean(context && (context.mode==="attendance" || context.mode==="payroll"));
+ const continuesPrivate=Boolean(!rejectsPrior && context && (context.mode==="attendance" || context.mode==="payroll"));
  const datedIncident=incidentFollowup && (weekdayNamed || Boolean(day) || hasSpecificPeriod);
  let mode:ConversationPlan["mode"]=explicit==="auto"?
-   (generalProcedure?"product":payrollCompare?"payroll":attendance||asksForDayRecords||datedIncident||(continuesPrivate && !reasoningFollowup && (incidentFollowup || (weekdayNamed && !finance && !collections && !inventory && !staffCount)))?"attendance":finance?"finance":collections&&inventory?"assets":collections?"collections":inventory?"inventory":schedules?"schedules":notifications?"notifications":staffCount?"staff":context && (isContextualFollowup(text) || reasoningFollowup || (["attendance","payroll"].includes(context.mode) && isEmployeeNameReply(question)))?context.mode as ConversationPlan["mode"]:"product")
+   (generalProcedure?"product":payrollHeadcount?"staff":payrollCompare?"payroll":attendanceHeadcount||(attendance && !collective)||asksForDayRecords||datedIncident||(continuesPrivate && !reasoningFollowup && (incidentFollowup || (weekdayNamed && !finance && !collections && !inventory && !staffCount && !collective)))?"attendance":finance?"finance":collections&&inventory?"assets":collections?"collections":inventory?"inventory":schedules?"schedules":notifications?"notifications":staffCount?"staff":!rejectsPrior && context && (isContextualFollowup(text) || reasoningFollowup || (["attendance","payroll"].includes(context.mode) && isEmployeeNameReply(question)))?context.mode as ConversationPlan["mode"]:"product")
    :explicit as ConversationPlan["mode"];
  if(/\b(cuanto representa|cuanto cobrar|pago de nomina|salario|tarifa por hora)\b/.test(text) && explicit==="auto" && !payrollCompare)
    mode="product"; // No wage or payroll transaction inference from attendance.
@@ -226,13 +244,13 @@ export function planNaturalQuery(question:string,input:Record<string,unknown>,no
  const candidate=question.match(/\b(?:de|del|trabajo|trabaj[oó]|lleg[oó]|ponch[oó]|marc[oó])\s+([\p{Lu}][\p{L}\p{M}.'-]{1,40})(?:\s+([\p{Lu}][\p{L}\p{M}.'-]{1,40}))?/u);
  let employeeName=candidate?(candidate[1]+(candidate[2]?" "+candidate[2]:"")):null;
  if(employeeName && employeeName.split(" ").some(x=>nameStops.has(normalized(x))))employeeName=null;
- if(!employeeName && /^[\p{L}\p{M}.' -]{2,120}$/u.test(question.trim()) && question.trim().split(/\s+/).length<=3) employeeName=question.trim();
+ if(!employeeName && !rejectsPrior && /^[\p{L}\p{M}.' -]{2,120}$/u.test(question.trim()) && question.trim().split(/\s+/).length<=3) employeeName=question.trim();
  if(typeof input.employee_name==="string"&&input.employee_name.trim())employeeName=input.employee_name.trim().slice(0,120);
- if(!employeeName && (context?.mode==="attendance" || context?.mode==="payroll"))employeeName=context.employee_name||null;
- const carriedPayroll=context?.purpose==="payroll_comparison" || context?.mode==="payroll";
+ if(!employeeName && !rejectsPrior && !payrollHeadcount && !collective && (mode==="attendance" || mode==="payroll") && (context?.mode==="attendance" || context?.mode==="payroll"))employeeName=context.employee_name||null;
+ const carriedPayroll=mode!=="staff" && (context?.purpose==="payroll_comparison" || context?.mode==="payroll");
  const purpose:ConversationPlan["purpose"]=mode==="product"?null:mode==="payroll"||carriedPayroll?"payroll_comparison":mode==="attendance"?"attendance":null;
  const period=purpose==="payroll_comparison"&&context?.start_day&&context.end_day?{start:context.start_day,endExclusive:context.end_day}:null;
  const previousPeriod=purpose==="payroll_comparison"&&context?.previous_start&&context.previous_end?{start:context.previous_start,endExclusive:context.previous_end}:null;
  const procedure=institutional&&concreteCase&&!reasoningFollowup&&mode!=="product";
- return {mode,employeeName,day,range,attendanceIntent,financeYear:mode==="finance"?(context?.year??null):null,purpose,period,previousPeriod,reasoning:mode!=="product"&&reasoningFollowup,institutional,procedure};
+ return {mode,employeeName,day,range,attendanceIntent,financeYear:mode==="finance"?(context?.year??null):null,purpose,period,previousPeriod,reasoning:mode!=="product"&&reasoningFollowup,institutional,procedure,collective:collective||attendanceHeadcount,payrollHeadcount};
 }

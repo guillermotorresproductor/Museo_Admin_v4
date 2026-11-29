@@ -8,7 +8,7 @@ import {formatDiagnosticResponse,parseDiagnosticResponse} from "../functions/ins
 import {explainInstitutionalProcedure, findProductKnowledge, PRODUCT_KNOWLEDGE} from "../functions/instituva-ai-assistant/product-knowledge.ts";
 import {findIncidentRunbooks} from "../functions/instituva-ai-assistant/incident-runbooks.ts";
 import {requiredPermissionsForMode,assertTenantRows,assertEmployeeTenantRows,assertActiveMuseumProfile} from "../functions/instituva-ai-assistant/tenant-guard.ts";
-import {comparisonWindows,compareAuthorizedPayroll} from "../functions/instituva-ai-assistant/payroll-comparison.ts";
+import {comparisonWindows,compareAuthorizedPayroll,countCurrentCompensation,countPayrollInclusion,describePayrollCoverage} from "../functions/instituva-ai-assistant/payroll-comparison.ts";
 import {summarizeCollections} from "../functions/instituva-ai-assistant/collections-summary.ts";
 import {summarizeInventory} from "../functions/instituva-ai-assistant/inventory-summary.ts";
 import {verifiedAggregateAnswer} from "../functions/instituva-ai-assistant/verified-summary.ts";
@@ -147,12 +147,78 @@ test("clearly personal requests do not use the institutional assistant",()=>{
 test("payroll comparison is routed separately from attendance and budget",()=>{
   assert.equal(plan("¿Por qué la nómina de Roberto es mayor esta semana?").mode,"payroll");
   assert.equal(plan("¿Es mayor la nómina de Roberto Díaz esta semana?").employeeName,"Roberto Díaz");
-  assert.equal(plan("¿Cuál es la nómina presupuestada?").mode,"attendance");
+  assert.equal(plan("¿Cuál es la nómina presupuestada?").mode,"finance");
   assert.equal(plan("¿Qué diferencia hay en el presupuesto de finanzas?").mode,"finance");
   assert.equal(plan("¿Cómo se calcula la nómina?").mode,"product");
   assert.equal(plan("¿Y la diferencia?",{conversation_context:{mode:"payroll",employee_name:"Roberto Díaz"}}).mode,"payroll");
   assert.equal(plan("¿Y la diferencia?",{conversation_context:{mode:"payroll",employee_name:"Roberto Díaz"}}).employeeName,"Roberto Díaz");
   assert.equal(plan("¿Y la diferencia?",{conversation_context:{mode:"payroll",employee_name:"Roberto Díaz",employee_id:"malicious"}}).mode,"product");
+});
+test("a collective payroll count is not an individual attendance lookup",()=>{
+  const asked="¿Cuántos empleados hay en nómina en el museo?";
+  const fresh=plan(asked);
+  assert.equal(fresh.mode,"staff");
+  assert.equal(fresh.payrollHeadcount,true);
+  assert.equal(fresh.collective,true);
+  assert.equal(fresh.employeeName,null);
+  assert.equal(fresh.day,null);
+  assert.equal(fresh.purpose,null);
+  const attendanceContext={mode:"attendance",employee_name:"Ana",day:"2026-11-27",purpose:"attendance"};
+  const corrected=plan("No, no es asistencia. ¿Cuántos empleados hay en nómina en el museo?",{conversation_context:attendanceContext});
+  assert.equal(corrected.mode,"staff");
+  assert.equal(corrected.payrollHeadcount,true);
+  assert.equal(corrected.employeeName,null);
+  assert.equal(corrected.day,null);
+  assert.equal(corrected.purpose,null);
+  const denied=plan("No es asistencia",{conversation_context:attendanceContext});
+  assert.equal(denied.mode,"product");
+  assert.equal(denied.employeeName,null);
+  assert.equal(denied.day,null);
+  const hours=plan("¿Cuántas horas trabajó Ana ayer?");
+  assert.equal(hours.mode,"attendance");
+  assert.equal(hours.payrollHeadcount,false);
+  assert.equal(hours.employeeName,"Ana");
+  const comparison=plan("¿Por qué la nómina de Roberto es mayor esta semana?");
+  assert.equal(comparison.mode,"payroll");
+  assert.equal(comparison.payrollHeadcount,false);
+  const active=plan("¿Cuántos empleados activos tiene actualmente este museo?");
+  assert.equal(active.mode,"staff");
+  assert.equal(active.payrollHeadcount,false);
+  const absent=plan("¿Cuántos empleados faltaron hoy?");
+  assert.equal(absent.mode,"attendance");
+  assert.equal(absent.collective,true);
+  assert.equal(absent.employeeName,null);
+});
+test("payroll coverage counts stay separate and are not invented",()=>{
+  const museum="11111111-1111-4111-8111-111111111111";
+  const ana="aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+  const leo="bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+  assert.equal(countCurrentCompensation([
+    {museum_id:museum,employee_id:ana,compensation_type:"unconfigured",effective_from:"2026-01-01"},
+    {museum_id:museum,employee_id:ana,compensation_type:"hourly",effective_from:"2026-06-01",hourly_rate:15},
+    {museum_id:museum,employee_id:leo,compensation_type:"salary",effective_from:"2026-12-01"}
+  ],museum,"2026-11-28"),1);
+  assert.equal(countPayrollInclusion({employees:[{employee_id:ana},{employee_id:leo}]}),2);
+  assert.throws(()=>countPayrollInclusion({employees:[{employee_id:ana},{employee_id:ana}]}),/UPSTREAM_FAILURE/);
+  const text=describePayrollCoverage({
+    active:4,registered:5,
+    compensation:{state:"read",count:3},
+    included:{state:"read",count:2},
+    period:{from:"2026-11-23",to:"2026-11-28"}
+  });
+  assert.match(text,/4 empleados activos de 5/);
+  assert.match(text,/3 empleados tienen una compensación/);
+  assert.match(text,/2 empleados están incluidos/);
+  assert.match(text,/no es un pago efectuado/);
+  assert.match(text,/conteo de asistencia/);
+  const withheld=describePayrollCoverage({
+    active:4,registered:5,compensation:{state:"no_permission"},included:{state:"unavailable"},
+    period:{from:"2026-11-23",to:"2026-11-28"}
+  });
+  assert.match(withheld,/4 empleados activos de 5/);
+  assert.match(withheld,/No consulté la compensación vigente/);
+  assert.match(withheld,/No uso la asistencia como sustituto/);
+  assert.doesNotMatch(withheld,/0 empleados están incluidos/);
 });
 test("payroll requires independent authorized compensation, finance and attendance grants",()=>{
   assert.deepEqual(requiredPermissionsForMode("payroll"),["attendance.history.read","finance.read","compensation.read"]);
