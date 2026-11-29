@@ -1,81 +1,50 @@
-/* INSTITUVA AI: isolated add-on; no changes to module forms or controls. */
-/* Floating INSTITUVA AI launch orb: isolated from all administrative controls. */
+/* Floating assistance UI. No changes to administrative controls or permissions. */
 .ai-dock-launch {
-  position: fixed; z-index: 1100; right: 45px; bottom: 65px;
-  width: 104px; height: 104px; min-width: 0; min-height: 0; padding: 0;
-  display: grid; place-items: center; border: 1px solid rgba(140,237,239,.62);
-  border-radius: 50%; color: #fff;
-  background: radial-gradient(ellipse at 36% 22%, #285781 0%, #123453 39%, #0b2544 68%, #07172d 100%);
-  box-shadow: 0 18px 32px rgba(8,24,47,.22), 0 0 0 3px rgba(0,210,204,.10), inset 0 2px 12px rgba(153,246,246,.16);
-  cursor: pointer; isolation: isolate;
-  animation: ai-dock-float 4.5s ease-in-out infinite;
+  position: fixed; z-index: 1100;
+  right: max(24px, env(safe-area-inset-right, 0px));
+  bottom: max(24px, env(safe-area-inset-bottom, 0px));
+  display: inline-flex; align-items: center; justify-content: center; gap: 9px;
+  min-height: 44px; padding: 10px 19px;
+  border: 2px solid #7855bd; border-radius: 999px;
+  background: #fff; color: #202124;
+  font: 700 13px/1.2 Inter, "Segoe UI", Arial, sans-serif;
+  box-shadow: 0 3px 12px rgba(27,20,48,.17); cursor: pointer;
 }
-.ai-dock-launch::before {
-  content: ""; position: absolute; inset: -3px; border-radius: inherit;
-  border: 2px solid rgba(0,218,206,.86); border-top-color: rgba(239,250,255,.95); border-right-color: rgba(88,159,255,.72);
-  box-shadow: 0 0 15px rgba(0,210,204,.24); pointer-events: none;
-}
-.ai-dock-launch:hover,.ai-dock-launch:focus-visible {
-  outline: 2px solid rgba(0,192,192,.6); outline-offset: 5px;
-  box-shadow: 0 17px 38px rgba(8,24,47,.32), 0 0 19px rgba(0,218,206,.3);
-}
-.ai-dock-launch-mark { position: absolute; inset: 23px 26px 18px; display: grid; place-items: center; }
-.ai-dock-launch-symbol { width: 100%; height: 100%; object-fit: contain; display: block; }
-.ai-dock-launch-arc { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
-.ai-dock-launch-arc text { fill: #f7fdff; font: 800 11px Inter, "Segoe UI", Arial, sans-serif; letter-spacing: 1.4px; }
-@keyframes ai-dock-float {
-  0%,100% { transform: translateY(0); }
-  50% { transform: translateY(-7px); }
-}
-@media (max-width: 600px) {
-  .ai-dock-launch { width: 84px; height: 84px; right: max(25px, env(safe-area-inset-right, 0px) + 18px); bottom: max(45px, env(safe-area-inset-bottom, 0px) + 35px); }
-  .ai-dock-launch-mark { transform: scale(.79); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .ai-dock-launch { animation: none; }
-}
+.ai-dock-launch:hover { background: #f8f5ff; box-shadow: 0 4px 16px rgba(27,20,48,.23); }
+.ai-dock-launch:focus-visible { outline: 2px solid #7855bd; outline-offset: 3px; }
+.ai-dock-launch svg { width: 19px; height: 19px; flex: none; }
 .ai-dock-panel {
-  --ai-dock-width: min(49vw, 650px);
-  position: fixed; z-index: 1100; right: 0; top: 0; bottom: 0;
+  --ai-dock-width: min(440px, calc(100vw - 40px));
+  position: fixed; z-index: 1100;
+  right: max(20px, env(safe-area-inset-right, 0px));
+  bottom: max(20px, env(safe-area-inset-bottom, 0px));
   display: flex; flex-direction: column; width: var(--ai-dock-width);
-  border-left: 1px solid #e4eae7; background: #fff;
-  box-shadow: -16px 0 48px rgba(15,23,42,.10); overflow: hidden;
+  height: min(680px, calc(100vh - 40px));
+  height: min(680px, calc(100dvh - 40px));
+  border: 1px solid #e5e1eb; border-radius: 20px;
+  background: #fff; box-shadow: 0 12px 48px rgba(27,20,48,.23), 0 2px 8px rgba(27,20,48,.09);
+  overflow: hidden;
 }
-.ai-dock-panel--wide { --ai-dock-width: min(70vw, 930px); }
+.ai-dock-panel--wide { --ai-dock-width: min(900px, calc(100vw - 40px)); }
 .ai-dock-panel[hidden],.ai-dock-launch[hidden] { display: none !important; }
 .ai-dock-header {
   display: flex; justify-content: space-between; align-items: center;
-  flex-wrap: wrap; gap: 12px; padding: 13px 19px;
-  border-bottom: 1px solid #edf1ee; background: #fff;
+  flex-wrap: wrap; gap: 8px; padding: 14px 16px;
+  border-bottom: 1px solid #eeeaf2; background: #faf8fd;
 }
 .ai-dock-header strong,.ai-dock-header span { display: block; }
-.ai-dock-header strong { font-size: .98rem; font-weight: 740; letter-spacing: -.02em; color: #18382e; }
-.ai-dock-header span { font-size: .69rem; color: #758480; }
-.ai-dock-controls { display: flex; flex-wrap: wrap; gap: 6px; }
+.ai-dock-header strong { font-size: .98rem; font-weight: 740; color: #24202b; }
+.ai-dock-header span { font-size: .69rem; color: #655d70; }
+.ai-dock-controls { display: flex; flex-wrap: wrap; gap: 5px; }
 .ai-dock-control {
-  padding: 7px 10px; border: 1px solid #e3ebe6; border-radius: 9px;
-  background: #fff; color: #456459; font-size: .76rem; font-weight: 600;
-  cursor: pointer;
+  padding: 6px 8px; border: 1px solid #e5e1eb; border-radius: 8px;
+  background: #fff; color: #494252; font-size: .75rem; font-weight: 600; cursor: pointer;
 }
-.ai-dock-control:hover,.ai-dock-control:focus-visible {
-  border-color: #3a8061; background: #eef8f1;
-}
+.ai-dock-control:hover,.ai-dock-control:focus-visible { border-color: #7855bd; background: #f3effb; }
 .ai-dock-panel iframe { display: block; width: 100%; flex: 1 1 auto; min-height: 0; border: 0; background: #fff; }
-.ai-dock-disclaimer {
-  margin: 0; padding: 8px 12px; border-top: 1px solid #e4eaee;
-  color: #526477; font-size: .74rem; line-height: 1.35; background: #f9fbfb;
-}
-@media (min-width: 1100px) {
-  body.ai-dock-open .main-area {
-    margin-right: min(49vw, 650px);
-    transition: margin-right 120ms ease-out;
-  }
-  body.ai-dock-open.ai-dock-wide .main-area { margin-right: min(70vw, 930px); }
-  body.ai-dock-open .site-header { padding-right: 20px; padding-left: 20px; }
-  body.ai-dock-open .page-content { padding-right: 20px; padding-left: 20px; }
-}
-@media (max-width: 1099px) {
-  .ai-dock-panel,.ai-dock-panel--wide { width: min(100vw, 650px); }
-  .ai-dock-control { font-size: .79rem; }
+.ai-dock-disclaimer { margin: 0; padding: 8px 12px; border-top: 1px solid #e4eaee; color: #526477; font-size: .74rem; line-height: 1.35; background: #f9fbfb; }
+@media (max-width: 600px) {
+  .ai-dock-launch { right: max(12px, env(safe-area-inset-right, 0px)); bottom: max(12px, env(safe-area-inset-bottom, 0px)); }
+  .ai-dock-panel,.ai-dock-panel--wide { right: max(8px, env(safe-area-inset-right, 0px)); bottom: max(8px, env(safe-area-inset-bottom, 0px)); width: calc(100vw - 16px); height: calc(100vh - 16px); height: calc(100dvh - 16px); border-radius: 16px; }
 }
 @media print { .ai-dock-launch,.ai-dock-panel { display: none !important; } }
