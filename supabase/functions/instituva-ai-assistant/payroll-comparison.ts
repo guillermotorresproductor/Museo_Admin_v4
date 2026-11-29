@@ -187,3 +187,58 @@ export function authorizedPayrollDay(payload:unknown,employeeId:string,day:strin
   if(!found)return null;
   return {state:found.state,amount:found.amount,workedMinutes:found.worked_minutes,approvedMinutes:found.approved_minutes};
 }
+const compensationTypes=new Set(["hourly","salary","commission","mixed","stipend","other"]);
+// Latest configured compensation on or before today. Rates and amounts are ignored.
+export function countCurrentCompensation(rows:readonly unknown[],museumId:string,today:string):number{
+  if(!Array.isArray(rows) || rows.length>2000)throw Error("UPSTREAM_FAILURE");
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(today))throw Error("INVALID_REQUEST");
+  const latest=new Map<string,{from:string;type:string}>();
+  for(const raw of rows){
+    if(!raw || typeof raw!=="object")throw Error("UPSTREAM_FAILURE");
+    const row=raw as Record<string,unknown>;
+    if(row.museum_id!==museumId)throw Error("FORBIDDEN");
+    if(typeof row.employee_id!=="string" || !/^[0-9a-f-]{36}$/i.test(row.employee_id))throw Error("UPSTREAM_FAILURE");
+    if(typeof row.effective_from!=="string" || !/^\d{4}-\d{2}-\d{2}$/.test(row.effective_from))throw Error("UPSTREAM_FAILURE");
+    if(typeof row.compensation_type!=="string")throw Error("UPSTREAM_FAILURE");
+    if(row.effective_from>today)continue;
+    const prev=latest.get(row.employee_id);
+    if(prev && prev.from===row.effective_from)throw Error("UPSTREAM_FAILURE");
+    if(!prev || row.effective_from>prev.from)latest.set(row.employee_id,{from:row.effective_from,type:row.compensation_type});
+  }
+  let count=0;
+  for(const row of latest.values())if(compensationTypes.has(row.type))count++;
+  return count;
+}
+// Distinct people present in one authorized payroll_actual result. No amounts.
+export function countPayrollInclusion(payload:unknown):number{
+  if(!payload || typeof payload!=="object" || Array.isArray(payload))throw Error("UPSTREAM_FAILURE");
+  const list=(payload as {employees?:unknown}).employees;
+  if(!Array.isArray(list) || list.length>500)throw Error("UPSTREAM_FAILURE");
+  const ids=new Set<string>();
+  for(const raw of list){
+    if(!raw || typeof raw!=="object")throw Error("UPSTREAM_FAILURE");
+    const id=(raw as {employee_id?:unknown}).employee_id;
+    if(typeof id!=="string" || !/^[0-9a-f-]{36}$/i.test(id) || ids.has(id))throw Error("UPSTREAM_FAILURE");
+    ids.add(id);
+  }
+  return ids.size;
+}
+export type CoverageRead={state:"read";count:number}|{state:"no_permission"}|{state:"unavailable"};
+export function describePayrollCoverage(input:{
+  active:number;registered:number;compensation:CoverageRead;included:CoverageRead;
+  period:{from:string;to:string};
+}):string{
+  if(!Number.isSafeInteger(input.active)||!Number.isSafeInteger(input.registered)||
+     input.active<0||input.registered<input.active)throw Error("UPSTREAM_FAILURE");
+  const compensation=input.compensation.state==="read"
+    ? `${input.compensation.count} empleados tienen una compensación configurada y vigente.`
+    : input.compensation.state==="no_permission"
+      ? "No consulté la compensación vigente: esta cuenta no tiene el permiso de compensación."
+      : "No pude confirmar la compensación vigente con la consulta autorizada.";
+  const included=input.included.state==="read"
+    ? `${input.included.count} empleados están incluidos en el cálculo de nómina del ${input.period.from} al ${input.period.to}. Ese cálculo no es un pago efectuado ni un conteo de asistencia.`
+    : input.included.state==="no_permission"
+      ? "No consulté quién está incluido en el cálculo de nómina: falta un permiso de nómina."
+      : "El cálculo de nómina no estuvo disponible. No uso la asistencia como sustituto.";
+  return `Recursos Humanos: ${input.active} empleados activos de ${input.registered} registrados. ${compensation} ${included}`;
+}

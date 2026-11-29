@@ -19,7 +19,7 @@ import { summarizeAttendanceScheduleCrosscheck } from "./attendance-schedule-cro
 import { resolveEffectiveAttendanceEvents } from "./attendance-event-corrections.ts";
 import {planNaturalQuery,isClearlyExternalQuestion} from "./conversational-plan.ts";
 import {summarizeAttendancePeriod} from "./attendance-range-summary.ts";
-import {comparisonWindows,compareAuthorizedPayroll,weekContaining,authorizedPayrollDay} from "./payroll-comparison.ts";
+import {comparisonWindows,compareAuthorizedPayroll,weekContaining,authorizedPayrollDay,countCurrentCompensation,countPayrollInclusion,describePayrollCoverage,type CoverageRead} from "./payroll-comparison.ts";
 import {explainDayInvestigation} from "./day-investigation.ts";
 const send = (body:unknown,status=200) => new Response(JSON.stringify(body),{status,headers:{...corsHeaders,"Content-Type":"application/json","Cache-Control":"no-store"}});
 
@@ -251,7 +251,8 @@ Deno.serve(async (req: Request) => {
     }
     if (mode==="staff") {
       // Exact aggregate counts, authenticated/RLS-scoped to the user's museum.
-      // Never load names, emails, compensation or unrestricted personnel rows.
+      // A payroll total may also count compensation status and payroll inclusion.
+      // It never loads names, emails, rates or amounts.
       const {data:slot,error:quotaError}=await admin.rpc(
         "ai_assistant_claim_internal_v1",{p_museum_id:museumId,p_user_id:user.id}
       );
@@ -270,13 +271,64 @@ Deno.serve(async (req: Request) => {
         throw Error("UPSTREAM_FAILURE");
       const total=allStaff.count as number;
       const active=activeStaff.count as number;
-      return send({
+      if(!plan.payrollHeadcount)return send({
         answer:`Este museo tiene ${active} empleados activos de ${total} registrados. Fuente: Recursos Humanos (public.employees), consulta autorizada y filtrada por museo.`,
         mode:"staff",
         evidence:{domain:"staff",museum_scoped:true,total_registered:total,active_employees:active,other_status:total-active},
         sources:["public.employees (conteos exactos con JWT, RLS y filtro museum_id; estado activo)"],
         read_only:true,actions_executed:false,diagnostic_contract:"read_only_v1",
-        guide_steps:[],conversation_context:null
+        guide_steps:[],conversation_context:{mode:"staff"}
+      });
+      // Three different populations. Active staff is not compensation and is not payroll inclusion.
+      const granted=async(permission:string)=>{
+        const result=await caller.rpc("has_permission",{requested_permission:permission});
+        return !result.error && result.data===true;
+      };
+      const period=comparisonWindows().current;
+      const sources=["public.employees (conteos exactos con JWT, RLS y filtro museum_id; estado activo)"];
+      let compensation:CoverageRead={state:"no_permission"};
+      if(await granted("compensation.read")){
+        compensation={state:"unavailable"};
+        try{
+          const rows:unknown[]=[];
+          let complete=false;
+          for(let offset=0;offset<=1500;offset+=500){
+            const page=await caller.from("employee_compensation")
+              .select("employee_id,compensation_type,effective_from,museum_id")
+              .eq("museum_id",museumId).lte("effective_from",period.to)
+              .order("employee_id",{ascending:true}).order("effective_from",{ascending:true})
+              .range(offset,offset+499);
+            if(page.error)throw Error("UPSTREAM_FAILURE");
+            const batch=(page.data||[]) as unknown[];
+            rows.push(...batch);
+            if(batch.length<500){complete=true;break;}
+          }
+          if(!complete)throw Error("UPSTREAM_FAILURE");
+          compensation={state:"read",count:countCurrentCompensation(rows,museumId,period.to)};
+          sources.push("employee_compensation (empleados con compensación vigente; sin tarifas ni importes)");
+        }catch{compensation={state:"unavailable"};}
+      }
+      let included:CoverageRead={state:"no_permission"};
+      if(await granted("compensation.read") && await granted("attendance.history.read") && await granted("finance.read")){
+        included={state:"unavailable"};
+        try{
+          const payroll=await caller.rpc("payroll_actual",{p_from:period.from,p_to:period.to});
+          if(payroll.error)throw Error("UPSTREAM_FAILURE");
+          included={state:"read",count:countPayrollInclusion(payroll.data)};
+          sources.push("payroll_actual (empleados incluidos en el cálculo oficial; sin importes ni asistencia sustituta)");
+        }catch{included={state:"unavailable"};}
+      }
+      return send({
+        answer:describePayrollCoverage({active,registered:total,compensation,included,period}),
+        mode:"staff",
+        evidence:{domain:"staff",scope:"payroll_coverage",museum_scoped:true,
+          active_employees:active,registered_employees:total,
+          current_compensation:compensation.state==="read"?compensation.count:null,
+          payroll_inclusion:included.state==="read"?included.count:null,
+          compensation_state:compensation.state,inclusion_state:included.state,
+          period_from:period.from,period_to:period.to},
+        sources,read_only:true,actions_executed:false,diagnostic_contract:"read_only_v1",
+        guide_steps:[],conversation_context:{mode:"staff"}
       });
     } else if (mode==="product") {
       const sections=findProductKnowledge(question);
@@ -542,6 +594,13 @@ Deno.serve(async (req: Request) => {
     // The user may ask "¿Qué pasó con el ponche de ayer de Juan?"
     // before selecting a person. Extract only a conservative name candidate;
     // never infer a name from unrelated private records or another tenant.
+    if(plan.collective)return send({
+      answer:"La pregunta pide un total del museo, no el expediente de un empleado. No elijo una persona ni uso sus ponches para responder ese total.",
+      mode:"attendance",
+      evidence:{domain:"attendance",scope:"collective",employee_lookup:false},
+      sources:[],read_only:true,actions_executed:false,diagnostic_contract:"read_only_v1",
+      guide_steps:[],conversation_context:null
+    });
     const name=clean(input.employee_name,120) || plan.employeeName || inferEmployeeName(question) || "";
     if (!name) return send({code:"EMPLOYEE_NAME_REQUIRED",
       error:leadIn("¿De qué empleado se trata? Indica el nombre para consultar su asistencia."),
