@@ -318,22 +318,31 @@ function bindInstituvaAi() {
     if(!raw || typeof raw!=="object" || Array.isArray(raw))return null;
     const allowed=["attendance","finance","collections","inventory","assets","schedules","notifications","product","payroll","staff"];
     if(!allowed.includes(raw.mode))return null;
+    // Opaque, server-signed conversation capsule. This is not a grant or
+    // private evidence from the browser: the server verifies user, museum,
+    // signature and expiry on EVERY request before using any history.
+    const signed=raw.verified_history_token;
+    if(signed!==undefined &&
+       (typeof signed!=="string" || signed.length>8500 ||
+        !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(signed)))return null;
+    const retained=signed?{verified_history_token:signed}:{};
     if(raw.mode==="finance"){
-      if(Object.keys(raw).some(key=>!["mode","year"].includes(key)))return null;
-      if(raw.year===undefined)return {mode:"finance"};
+      if(Object.keys(raw).some(key=>!["mode","year","verified_history_token"].includes(key)))return null;
+      if(raw.year===undefined)return {mode:"finance",...retained};
       if(!Number.isInteger(raw.year)||raw.year<2020||raw.year>2100)return null;
-      return {mode:"finance",year:raw.year};
+      return {mode:"finance",year:raw.year,...retained};
     }
     if(raw.mode!=="payroll" && raw.mode!=="attendance"){
-      // A domain label is sufficient for safe follow-ups; never preserve
-      // private employee, evidence or free-form chat history in this context.
-      return Object.keys(raw).length===1?{mode:raw.mode}:null;
+      // Keep only the signed, server-validated capsule and the module label;
+      // no editable chat history, private evidence or employee data is added.
+      return Object.keys(raw).every(key=>["mode","verified_history_token"].includes(key))
+        ? {mode:raw.mode,...retained}:null;
     }
     const allowedKeys=raw.mode==="payroll"
       ? ["employee_name","purpose","start_day","end_day","previous_start","previous_end"]
       : ["employee_name","day","start_day","end_day","purpose","previous_start","previous_end"];
-    if(Object.keys(raw).some(key=>key!=="mode" && !allowedKeys.includes(key)))return null;
-    const clean={mode:raw.mode};
+    if(Object.keys(raw).some(key=>key!=="mode" && key!=="verified_history_token" && !allowedKeys.includes(key)))return null;
+    const clean={mode:raw.mode,...retained};
     for(const key of allowedKeys){
       const value=raw[key];
       if(value===undefined || value==="")continue;
