@@ -6,6 +6,7 @@ on:
       - 'tests/instituva-ai-v2-core.test.mjs'
       - 'tests/instituva-ai-v2-scope-geofence.test.mjs'
       - 'supabase/migrations/20261203_instituva_ai_geofence_verdict_readonly.sql'
+      - 'supabase/migrations/20261203_instituva_ai_geofence_distance_verdict.sql'
       - 'supabase/migrations/20261203_instituva_ai_reader_internal_tenant_field.sql'
       - 'tests/instituva-ai-v2-db-readonly.test.mjs'
       - '.github/workflows/instituva-ai-v2-readonly.yml'
