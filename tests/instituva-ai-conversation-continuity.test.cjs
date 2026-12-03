@@ -33,7 +33,7 @@ test("dock automatically reopens after navigating the same tab",()=>{
   assert.match(dock,/sessionStorage\.setItem\(dockStateKey,open\?"1":"0"\)/);
   assert.match(dock,/sessionStorage\.getItem\(dockStateKey\)==="1"\)setOpen\(true\)/);
   assert.match(app,/js\/instituva-ai-dock\.js\?v=20261129-send-blue-1/);
-  assert.match(html,/js\/instituva-ai\.js\?v=20261203-v2-readonly-prod/);
+  assert.match(html,/js\/instituva-ai\.js\?v=20261203-web-citations-1/);
 });
 test("server still receives current query only, not conversation history",()=>{
   assert.match(ai,/const request=\{mode:queryMode,question\}/);

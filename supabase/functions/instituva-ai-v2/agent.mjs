@@ -144,7 +144,11 @@ export async function answerQuestion({question,historyToken,actor,client,reader=
    }
    const result=await dispatchTool(call,actor,client,reader,fetcher,apiKey,webRequest);
    if(result.status==="ok"){
-    if(call.name==="investigar_web_institucional"&&Array.isArray(result.urls)&&result.urls.length)webVerified=true;
+    if(call.name==="investigar_web_institucional"&&Array.isArray(result.urls)&&result.urls.length){
+     webVerified=true;
+     // Web citations are server-validated HTTPS URLs from the approved domains.
+     for(const url of result.urls.slice(0,6))sources.add(url);
+    }
     // Directory listings locate material, but are not evidence for factual answers.
     if(!Array.isArray(result.paths))usedSource=true;
     if(Array.isArray(result.results))for(const item of result.results)if(item.source)sources.add(item.source);

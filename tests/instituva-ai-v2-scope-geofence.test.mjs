@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {offTopic,OUT_OF_SCOPE,validatePublicSearch,validUrl,publicWebSearch,PUBLIC_DOMAINS,safePublicQuery} from "../supabase/functions/instituva-ai-v2/web.mjs";
+import {offTopic,OUT_OF_SCOPE,validatePublicSearch,validUrl,publicWebSearch,PUBLIC_DOMAINS,publicMuseumFallback,extractVerifiedWebSources,OFFICIAL_MUSEUM_PAGE,safePublicQuery} from "../supabase/functions/instituva-ai-v2/web.mjs";
 import {readGeofence} from "../supabase/functions/instituva-ai-v2/geofence.mjs";
 import {answerQuestion,AGENT_TOOLS,needsPublicWeb} from "../supabase/functions/instituva-ai-v2/agent.mjs";
 const actor={userId:"22222222-2222-4222-8222-222222222222",museumId:"11111111-1111-4111-8111-111111111111",role:"director_ejecutivo"};
@@ -157,4 +157,74 @@ test("SQL geofence classifies proven outside points but never discloses GPS",asy
  assert.match(migration,/USING \(museum_id=public\.current_user_museum_id\(\)\)/);
  assert.match(migration,/IN \('direct_geofence','accuracy_compensated'\)/);
  assert.doesNotMatch(migration,/GRANT (?:INSERT|UPDATE|DELETE)/);
+});
+
+test("OpenAI web citations are accepted from verified allowed URL annotations",()=>{
+ const payload={output:[
+   {type:"web_search_call",action:{sources:[]}},
+   {type:"message",content:[{type:"output_text",text:"Guaynabo",annotations:[
+     {type:"url_citation",url:"https://guaynabocity.gov.pr/pronto-museo-musica/"},
+     {type:"url_citation",url:"https://example.org/not-authorized"}
+   ]}]}
+ ]};
+ assert.deepEqual(extractVerifiedWebSources(payload),[OFFICIAL_MUSEUM_PAGE]);
+});
+test("when hosted web research fails, a verified public municipal page answers broad institutional question",async()=>{
+ let n=0;
+ const officialHtml="<html><title>Guaynabo</title><body><h1>Museo de la Música</h1><p>El Museo de la Música de Puerto Rico es un espacio educativo de Guaynabo para celebrar nuestra historia musical.</p></body></html>";
+ const request=async (url,options)=>{
+  n++;
+  if(url==="https://api.openai.com/v1/responses"){
+    assert.equal(options.method,"POST");
+    assert.deepEqual(JSON.parse(options.body).tools[0].filters.allowed_domains,[...PUBLIC_DOMAINS]);
+    return {ok:false,status:502,body:{cancel:async()=>{}}};
+  }
+  assert.equal(url,OFFICIAL_MUSEUM_PAGE);
+  assert.equal(options.method,"GET");
+  assert.equal(options.redirect,"error");
+  return {ok:true,text:async()=>officialHtml};
+ };
+ const result=await publicWebSearch({
+   topic:"museo_publico",query:"Museo de la Música de Puerto Rico información pública"
+ },actor,"fake",request);
+ assert.equal(result.status,"ok");
+ assert.equal(result.source,"web:municipio_guaynabo_official");
+ assert.deepEqual(result.urls,[OFFICIAL_MUSEUM_PAGE]);
+ assert.ok(result.summary.includes(OFFICIAL_MUSEUM_PAGE));
+ assert.equal(n,2);
+ await assert.rejects(publicMuseumFallback({
+   topic:"museo_publico",query:"Museo de la Música horarios"
+ },actor,request),/WEB_UNAVAILABLE/);
+ await assert.rejects(publicMuseumFallback({
+   topic:"museo_publico",query:"Museo de la Música información pública"
+ },actor,async()=>({ok:true,text:async()=>"<p>Unauthorized generic page.</p>"})),/WEB_UNAVAILABLE/);
+});
+test("approved broad institutional web fallback flows to the assistant as verified evidence",async()=>{
+ let step=0,webCalls=0;
+ const modelRequest=async (_url,options)=>{
+   const body=JSON.parse(options.body);
+   step++;
+   if(step===1){
+     assert.deepEqual(body.tool_choice,{type:"function",name:"investigar_web_institucional"});
+     return {ok:true,json:async()=>({status:"completed",output:[{
+       type:"function_call",name:"investigar_web_institucional",call_id:"web1",
+       arguments:JSON.stringify({topic:"museo_publico",query:"Museo de la Música de Puerto Rico información pública"})
+     }]})};
+   }
+   assert.ok(body.input.some(x=>x.type==="function_call_output"&&x.output.includes(OFFICIAL_MUSEUM_PAGE)));
+   return {ok:true,json:async()=>({status:"completed",output:[{
+    type:"message",content:[{type:"output_text",text:"El municipio publica información sobre el recorrido cultural del museo. Fuente: "+OFFICIAL_MUSEUM_PAGE}]
+   }]})};
+ };
+ const webRequest=async (url)=>{
+   webCalls++;
+   if(url.startsWith("https://api.openai.com/"))return {ok:false,status:502,body:{cancel:async()=>{}}};
+   return {ok:true,text:async()=>"<p>El Museo de la Música de Puerto Rico será un espacio educativo de Guaynabo.</p>"};
+ };
+ const answer=await answerQuestion({question:"¿Qué información pública existe en internet sobre el Museo de la Música de Puerto Rico?",
+   actor,client:{},apiKey:"fake",memoryKey:"",modelRequest,webRequest});
+ assert.match(answer.answer,/municipio publica información/);
+ assert.ok(answer.sources.includes("web:municipio_guaynabo_official"));
+ assert.equal(step,2);
+ assert.equal(webCalls,2);
 });

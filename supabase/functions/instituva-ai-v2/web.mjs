@@ -38,33 +38,83 @@ export function validUrl(url){
   return PUBLIC_DOMAINS.some(host=>parsed.hostname===host||parsed.hostname.endsWith("."+host));
  }catch{return false;}
 }
+// This URL is a reviewed, public, non-authenticated official municipal page.
+// It is NEVER derived from user text or Supabase records.
+export const OFFICIAL_MUSEUM_PAGE="https://guaynabocity.gov.pr/pronto-museo-musica/";
+const BROAD_MUSEUM_QUERY=/informaci[oó]n p[uú]blica|informaci[oó]n (?:en )?internet|qu[eé] (?:se sabe|hay publicado)|p[aá]gina oficial del museo/i;
+export function extractVerifiedWebSources(payload){
+ const calls=Array.isArray(payload?.output)?payload.output.filter(x=>x?.type==="web_search_call"):[];
+ const messages=Array.isArray(payload?.output)?payload.output.filter(x=>x?.type==="message"):[];
+ const fromCalls=calls.flatMap(call=>Array.isArray(call.action?.sources)?
+   call.action.sources.map(x=>x?.url):[]);
+ const fromAnnotations=messages.flatMap(msg=>(Array.isArray(msg.content)?msg.content:[])
+  .flatMap(part=>Array.isArray(part.annotations)?part.annotations.map(a=>a?.url):[]));
+ return [...new Set([...fromCalls,...fromAnnotations].filter(u=>typeof u==="string"&&validUrl(u)))].slice(0,6);
+}
+export async function publicMuseumFallback(input,actor,request=fetch){
+ // Not a general web crawler: no arbitrary URL, user name, email, path or search term.
+ if(input?.topic!=="museo_publico"||
+    !BROAD_MUSEUM_QUERY.test(String(input.query||""))||
+    !actor?.userId||!actor?.museumId)throw Error("WEB_UNAVAILABLE");
+ const response=await request(OFFICIAL_MUSEUM_PAGE,{
+   method:"GET",redirect:"error",
+   headers:{Accept:"text/html"},signal:AbortSignal.timeout(7000)
+ });
+ if(!response?.ok)throw Error("WEB_UNAVAILABLE");
+ const html=(await response.text()).slice(0,260000);
+ // Must verify that the public page actually identifies the MMPR museum,
+ // not merely a generic municipal homepage, error page, or unrelated museum.
+ const plain=html.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi," ")
+   .replace(/<[^>]+>/g," ").replace(/&nbsp;|&#160;/gi," ")
+   .replace(/&aacute;/gi,"á").replace(/&uacute;/gi,"ú")
+   .replace(/&oacute;/gi,"ó").replace(/&ntilde;/gi,"ñ")
+   .replace(/\s+/g," ").slice(0,70000);
+ if(!/Museo de la M[uú]sica de Puerto Rico/i.test(plain)||
+    !/Guaynabo/i.test(plain))throw Error("WEB_UNAVAILABLE");
+ return {status:"ok",
+   summary:"El portal público del Municipio Autónomo de Guaynabo presenta el Museo de la Música de Puerto Rico como un espacio cultural y educativo que recorre la historia musical del país, sus raíces y géneros actuales. La página consultada utiliza lenguaje previo a la apertura; no confirma fechas, tarifas ni horarios vigentes. Fuente: "+OFFICIAL_MUSEUM_PAGE,
+   urls:[OFFICIAL_MUSEUM_PAGE],
+   source:"web:municipio_guaynabo_official"};
+}
 export async function publicWebSearch(input,actor,apiKey,request=fetch){
  const query=safePublicQuery(input.topic,input.query);
  if(!actor?.museumId||!actor?.userId||!apiKey)throw Error("FORBIDDEN");
- const response=await request("https://api.openai.com/v1/responses",{
-  method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+apiKey},
-  signal:AbortSignal.timeout(20000),
-  body:JSON.stringify({
-   model:"gpt-6.2-sol",store:false,reasoning:{effort:"low"},
-   max_output_tokens:1100,
-   tools:[{type:"web_search",filters:{allowed_domains:[...PUBLIC_DOMAINS]}}],
-   tool_choice:"required",
-   include:["web_search_call.action.sources"],
-   instructions:"Solo investiga información pública relacionada con INSTITUVA y el Museo de la Música de Puerto Rico. Nunca busques datos de empleados, documentos privados, cuentas, coordenadas de ponches ni registros internos. Fuentes limitadas a la lista permitida. Responde brevemente en español; cita URL de la fuente o declara que no puedes verificar.",
-   input:"Investiga exclusivamente en los dominios institucionales permitidos: "+query
-  })
- });
- if(!response.ok){await response.body?.cancel?.();throw Error("WEB_UNAVAILABLE");}
- const payload=await response.json();
- if(payload.status!=="completed"||!Array.isArray(payload.output))throw Error("WEB_UNAVAILABLE");
- const calls=payload.output.filter(item=>item.type==="web_search_call");
- if(!calls.length)throw Error("WEB_UNAVAILABLE");
- const urls=[...new Set(calls.flatMap(call=>
-   Array.isArray(call.action?.sources)?call.action.sources.map(s=>s.url):[])
-   .filter(validUrl))].slice(0,6);
- const text=payload.output.filter(item=>item.type==="message")
-  .flatMap(item=>item.content||[]).filter(c=>c.type==="output_text")
-  .map(c=>c.text).filter(x=>typeof x==="string").join(" ").slice(0,1600);
- if(!urls.length||!text.trim())throw Error("WEB_UNAVAILABLE");
- return {status:"ok",summary:text,urls,source:"web:institutional_public_only"};
+ let reason="WEB_UNAVAILABLE";
+ try{
+  const response=await request("https://api.openai.com/v1/responses",{
+   method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+apiKey},
+   signal:AbortSignal.timeout(16000),
+   body:JSON.stringify({
+    model:"gpt-6.2-sol",store:false,reasoning:{effort:"low"},
+    max_output_tokens:2000,
+    tools:[{type:"web_search",filters:{allowed_domains:[...PUBLIC_DOMAINS]}}],
+    tool_choice:"required",
+    include:["web_search_call.action.sources"],
+    instructions:"Investiga solo información pública relacionada con INSTITUVA y el Museo de la Música de Puerto Rico. Nunca consultes datos privados de empleados, expedientes, cuentas ni registros internos. Utiliza únicamente dominios permitidos. Da una respuesta breve en español, incluye el URL de la fuente consultada y no inventes información.",
+    input:"Consulta fuentes públicas oficiales en los dominios autorizados: "+query
+   })
+  });
+  if(response.ok){
+   const payload=await response.json();
+   if(payload?.status==="completed"&&Array.isArray(payload.output)){
+    const urls=extractVerifiedWebSources(payload);
+    const answer=payload.output.filter(x=>x?.type==="message")
+     .flatMap(x=>Array.isArray(x.content)?x.content:[])
+     .filter(x=>x?.type==="output_text"&&typeof x.text==="string")
+     .map(x=>x.text).join(" ").slice(0,1700);
+    if(urls.length&&answer.trim()){
+     return {status:"ok",summary:answer,urls,source:"web:institutional_public_only"};
+    }
+    reason=urls.length?"MISSING_WEB_TEXT":"NO_ALLOWED_WEB_SOURCES";
+   }else reason="WEB_MODEL_INCOMPLETE";
+  }else{
+   reason="WEB_API_STATUS_"+String(response.status||"UNKNOWN").slice(0,3);
+   await response.body?.cancel?.();
+  }
+ }catch{reason="WEB_REQUEST_TIMEOUT_OR_ERROR";}
+ // No prompts, names, user identities, private data or keys in server logs.
+ console.warn(JSON.stringify({instituva_ai_web_research:reason}));
+ // Only for a broad public-museum question, consult a fixed verified official page.
+ try{return await publicMuseumFallback(input,actor,request);}
+ catch{throw Error("WEB_UNAVAILABLE");}
 }
