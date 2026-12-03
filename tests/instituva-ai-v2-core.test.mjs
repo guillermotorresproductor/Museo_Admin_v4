@@ -59,7 +59,8 @@ test("solo Administrador y Director acceden a datos sensibles",()=>{
   assert.throws(()=>assertCatalogAccess(table,manager),/FORBIDDEN/);
   assert.ok(assertCatalogAccess(table,admin));
  }
- assert.ok(assertCatalogAccess("collection_items",manager));
+ assert.throws(()=>assertCatalogAccess("collection_items",manager),/FORBIDDEN/);
+ assert.ok(assertCatalogAccess("collection_items",admin));
 });
 test("prohíbe tablas, columnas, límites y agregados no permitidos",()=>{
  assert.throws(()=>parseQueries(query("audit_logs"),admin),/FORBIDDEN/);
