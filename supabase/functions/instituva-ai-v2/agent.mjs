@@ -43,6 +43,12 @@ export const AGENT_TOOLS=[
    operation:{type:"string",enum:["list","read"]},path:{type:"string"}
   },required:["operation","path"]}}
 ];
+// Explicit requests to investigate published/external information must use the
+// institution-only web tool. Internal operational questions remain Supabase-only.
+export function needsPublicWeb(question){
+ const q=String(question||"").toLocaleLowerCase("es").normalize("NFC");
+ return /(?:\binternet\b|\bweb\b|\bonline\b|p[aá]gina(?:s)? (?:oficial|web)|sitio(?:s)? (?:oficial|web)|informaci[oó]n p[uú]blica|fuentes? p[uú]blicas|publicad[oa]s? en (?:l[ií]nea|internet)|noticias? (?:p[uú]blicas|del museo)|qu[eé] aparece publicado)/i.test(q);
+}
 export function extractText(response){
  if(!Array.isArray(response?.output))return "";
  return response.output.filter(x=>x?.type==="message")
@@ -111,7 +117,8 @@ export async function answerQuestion({question,historyToken,actor,client,reader=
  const previous=history.map(t=>"Usuario: "+t.q+"\nAsistente: "+t.a).join("\n");
  const prompt=(previous?"Contexto verificado anterior:\n"+previous+"\n\n":"")+"Pregunta: "+question.trim();
  let input=[{role:"user",content:[{type:"input_text",text:prompt}]}];
- let modelResult,usedSource=false,permissionDenied=false,executed=0,webCalls=0;
+ let modelResult,usedSource=false,permissionDenied=false,executed=0,webCalls=0,webVerified=false;
+ const requiresWeb=needsPublicWeb(question);
  const sources=new Set();
  for(let turn=0;turn<MAX_MODEL_REQUESTS;turn++){
   const toolEnabled=turn<MAX_MODEL_REQUESTS-1&&executed<MAX_TOOL_CALLS;
@@ -120,7 +127,7 @@ export async function answerQuestion({question,historyToken,actor,client,reader=
    include:["reasoning.encrypted_content"],
    reasoning:{effort:"medium"},max_output_tokens:2800,
    instructions:instructions(actor),input,
-   ...(toolEnabled?{tools:AGENT_TOOLS,...(turn===0?{tool_choice:"required"}:{})}:{})
+   ...(toolEnabled?{tools:AGENT_TOOLS,...(turn===0?{tool_choice:requiresWeb?{type:"function",name:"investigar_web_institucional"}:"required"}:{})}:{})
   },apiKey,modelRequest);
   const calls=toolEnabled?modelResult.output.filter(x=>x?.type==="function_call"):[];
   if(calls.length===0)break;
@@ -137,6 +144,7 @@ export async function answerQuestion({question,historyToken,actor,client,reader=
    }
    const result=await dispatchTool(call,actor,client,reader,fetcher,apiKey,webRequest);
    if(result.status==="ok"){
+    if(call.name==="investigar_web_institucional"&&Array.isArray(result.urls)&&result.urls.length)webVerified=true;
     // Directory listings locate material, but are not evidence for factual answers.
     if(!Array.isArray(result.paths))usedSource=true;
     if(Array.isArray(result.results))for(const item of result.results)if(item.source)sources.add(item.source);
@@ -149,6 +157,7 @@ export async function answerQuestion({question,historyToken,actor,client,reader=
  }
  let answer=extractText(modelResult).slice(0,1200);
  if(permissionDenied)answer="No tienes autorización para consultar toda la información solicitada.";
+ else if(requiresWeb&&!webVerified)answer="No pude verificar información pública en las fuentes web institucionales autorizadas.";
  else if(!usedSource && answer!==OUT_OF_SCOPE)answer="No pude verificar la consulta con fuentes institucionales autorizadas.";
  if(!answer)answer="La evidencia consultada no permite responder con certeza.";
  const token=await sealMemory([...history,{q:question.trim(),a:answer}],memoryKey,actor);
