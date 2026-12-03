@@ -17,6 +17,20 @@ export function validatePublicSearch({topic,query}){
     ||!INSTITUTIONAL.test(query))throw Error("WEB_SCOPE_DENIED");
  return query.trim();
 }
+// Build public search requests only from fixed institutional seeds and approved
+// topic words. Names, addresses, free text and private database details never
+// leave INSTITUVA as public-web search terms.
+const PUBLIC_TOPICS=Object.freeze({
+ museo_publico:"Museo de la Música de Puerto Rico Guaynabo",
+ instituva_publico:"INSTITUVA plataforma administración museos",
+ normativa_cultural:"Instituto de Cultura Puertorriqueña normativa museos Puerto Rico"
+});
+const PUBLIC_TERMS=/\\b(?:informaci[oó]n|p[uú]blica|historia|fundaci[oó]n|horarios?|visitantes?|visitas?|boletos?|entradas?|exposiciones?|exhibiciones?|exhibici[oó]n|actividades?|eventos?|programaci[oó]n|noticias?|reglamentos?|normativas?|patrimonio|museograf[ií]a|direcci[oó]n|ubicaci[oó]n|contacto|membres[ií]as?|educaci[oó]n|servicios?|cultura|acceso|p[uú]blico|oficial)\\b/gi;
+export function safePublicQuery(topic,query){
+ validatePublicSearch({topic,query});
+ const terms=[...new Set((query.match(PUBLIC_TERMS)||[]).map(s=>s.toLocaleLowerCase("es")))].slice(0,5);
+ return PUBLIC_TOPICS[topic]+" "+terms.join(" ");
+}
 export function validUrl(url){
  try{
   const parsed=new URL(url);
@@ -25,7 +39,7 @@ export function validUrl(url){
  }catch{return false;}
 }
 export async function publicWebSearch(input,actor,apiKey,request=fetch){
- const query=validatePublicSearch(input);
+ const query=safePublicQuery(input.topic,input.query);
  if(!actor?.museumId||!actor?.userId||!apiKey)throw Error("FORBIDDEN");
  const response=await request("https://api.openai.com/v1/responses",{
   method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+apiKey},
