@@ -72,6 +72,29 @@ function bindInstituvaAi() {
     }
     target.appendChild(document.createTextNode(value.slice(last)));
   };
+  // Only verified institutional HTTPS sources are linkified. Other references
+  // remain inert text; no HTML parsing or arbitrary navigation targets.
+  const appendSource=(container,reference)=>{
+    const raw=String(reference).slice(0,500);
+    const item=document.createElement("li");
+    const allowed=["museodelamusicadepr.com","instituva.com",
+      "guaynabocity.gov.pr","icp.pr.gov","pr.gov"];
+    let trusted=false;
+    try{
+      const url=new URL(raw);
+      trusted=url.protocol==="https:"&&!url.username&&!url.password&&
+        allowed.some(host=>url.hostname===host||url.hostname.endsWith("."+host));
+    }catch{}
+    if(trusted){
+      const link=document.createElement("a");
+      link.href=raw;
+      link.textContent=raw;
+      link.target="_blank";
+      link.rel="noopener noreferrer";
+      item.appendChild(link);
+    }else item.textContent=raw;
+    container.appendChild(item);
+  };
   const appendMessage=(role,message)=>{
     const article=document.createElement("article");
     article.className="ai-chat-message ai-chat-message--"+(role==="user"?"user":"assistant");
@@ -436,11 +459,7 @@ function bindInstituvaAi() {
         renderFormattedAnswer(displayAnswer);
         evidence.textContent=item.evidence;
         sources.replaceChildren();
-        for(const ref of item.sources){
-          const li=document.createElement("li");
-          li.textContent=ref;
-          sources.appendChild(li);
-        }
+        for(const ref of item.sources)appendSource(sources,ref);
         sourceDetails.hidden=item.sources.length===0;
         result.hidden=false;
       }
@@ -640,11 +659,7 @@ function bindInstituvaAi() {
       // Keep references intact instead of silently cutting the source list at 1,200 chars.
       sources.replaceChildren();
       const refs=body.sources.slice(0,20);
-      for (const reference of refs) {
-        const item=document.createElement("li");
-        item.textContent=String(reference).slice(0,500);
-        sources.appendChild(item);
-      }
+      for(const reference of refs)appendSource(sources,reference);
       sourceDetails.hidden=refs.length===0;
       result.hidden=false;
       // One query is independent of the next. Do not carry a selected employee
