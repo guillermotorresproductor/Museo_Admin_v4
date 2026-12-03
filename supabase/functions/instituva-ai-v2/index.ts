@@ -1,6 +1,7 @@
 import {createClient} from "npm:@supabase/supabase-js@2";
 import {corsHeaders} from "../_shared/security.ts";
-import {verifyActor,assertCatalogAccess} from "./catalog.mjs";
+import {verifyActor} from "./catalog.mjs";
+import {createRpcReader} from "./reader.mjs";
 import {answerQuestion} from "./agent.mjs";
 
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{
@@ -43,15 +44,9 @@ Deno.serve(async(req:Request)=>{
     (Deno.env.get("INSTITUVA_AI_MUSEUM_IDS")||"").split(",")
       .map(s=>s.trim()).includes(actor.museumId));
   if(!enabled)throw Error("NOT_ENABLED");
-  // This privileged client stays ONLY on the server. The exposed adapter supports
-  // SELECT builders, never table mutations, RPC, storage, auth admin or SQL.
-  const serverSecret=Deno.env.get("SUPABASE_SECRET_KEY")||Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  if(!serverSecret)throw Error("NOT_CONFIGURED");
-  const serverClient=createClient(url,serverSecret,{auth:{persistSession:false,autoRefreshToken:false}});
-  const reader=Object.freeze({from:(table:string)=>{
-   assertCatalogAccess(table,actor);
-   return Object.freeze({select:(fields:string,options?:object)=>serverClient.from(table).select(fields,options)});
-  }});
+  // Authenticated RPC executes as the exclusive NOLOGIN read-only SQL role.
+  // No service key, database administrator credential, writes or direct table bypass.
+  const reader=createRpcReader(client,actor);
   const payload=await req.json().catch(()=>null);
   if(!payload||typeof payload!=="object")throw Error("INVALID_REQUEST");
   const token=(payload as {conversation_context?:{verified_history_token?:unknown}})
@@ -80,14 +75,17 @@ Deno.serve(async(req:Request)=>{
     "\nContexto temporal: hoy es "+localDate+" en Puerto Rico. "+
     "Respeta el calendario lunes-domingo y la zona America/Puerto_Rico."+
     (hints.length?"\nDatos suministrados en el formulario: "+hints.join("; "):"");
+  const apiKey=Deno.env.get("OPENAI_API_KEY")||"";
+  const secret=Deno.env.get("INSTITUVA_AI_MEMORY_SECRET")||apiKey;
+  if(!secret)throw Error("NOT_CONFIGURED");
   const hash=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(
-    "instituva-ai-v2-memory-20261203|"+serverSecret));
+    "instituva-ai-v2-memory-readonly-20261203|"+secret));
   const memoryKey=btoa(String.fromCharCode(...new Uint8Array(hash)))
-    .replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+    .replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/,"");
   const answer=await answerQuestion({
    question:prompt,
    historyToken:typeof token==="string"?token:null,actor,client,reader,
-   apiKey:Deno.env.get("OPENAI_API_KEY")||"",
+   apiKey,
    memoryKey
   });
   // Legacy chatbox staging contract: the already-published UI requires these fields.
