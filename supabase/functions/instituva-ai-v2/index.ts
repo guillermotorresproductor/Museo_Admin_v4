@@ -11,6 +11,7 @@ function errorStatus(e:unknown){
  if(code==="FORBIDDEN")return [403,"Acceso no autorizado."];
  if(code==="INVALID_REQUEST")return [400,"Pregunta inválida."];
  if(code==="NOT_CONFIGURED")return [503,"Asistente no configurado."];
+ if(code==="NOT_ENABLED")return [503,"El asistente no está habilitado para este museo."];
  return [502,"No se pudo completar la consulta. Ningún registro fue modificado."];
 }
 Deno.serve(async(req:Request)=>{
@@ -35,9 +36,16 @@ Deno.serve(async(req:Request)=>{
    .eq("profile_id",user.id).eq("museum_id",profile.museum_id).eq("status","activo").limit(2);
   if(staffError||!Array.isArray(staff)||staff.length!==1)throw Error("FORBIDDEN");
   const actor=verifyActor(profile,staff[0],user.id);
+  const stageHost=url==="https://lonpdmxdvbxuagqxztig.supabase.co";
+  const pilotMuseum="00000000-0000-0000-0000-000000000001";
+  const enabled=(stageHost&&actor.museumId===pilotMuseum)||
+    (Deno.env.get("INSTITUVA_AI_ENABLED")==="true"&&
+    (Deno.env.get("INSTITUVA_AI_MUSEUM_IDS")||"").split(",")
+      .map(s=>s.trim()).includes(actor.museumId));
+  if(!enabled)throw Error("NOT_ENABLED");
   // This privileged client stays ONLY on the server. The exposed adapter supports
   // SELECT builders, never table mutations, RPC, storage, auth admin or SQL.
-  const serverSecret=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  const serverSecret=Deno.env.get("SUPABASE_SECRET_KEY")||Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   if(!serverSecret)throw Error("NOT_CONFIGURED");
   const serverClient=createClient(url,serverSecret,{auth:{persistSession:false,autoRefreshToken:false}});
   const reader=Object.freeze({from:(table:string)=>{
@@ -48,15 +56,42 @@ Deno.serve(async(req:Request)=>{
   if(!payload||typeof payload!=="object")throw Error("INVALID_REQUEST");
   const token=(payload as {conversation_context?:{verified_history_token?:unknown}})
    .conversation_context?.verified_history_token;
+  // Form labels are query hints, not grants. Dates are rendered in museum-local time.
+  const rawMode=(payload as {mode?:unknown}).mode;
+  const knownModes=new Set(["auto","product","attendance","finance","collections",
+    "inventory","assets","schedules","notifications","payroll","staff"]);
+  const mode=typeof rawMode==="string"&&knownModes.has(rawMode)?rawMode:"auto";
+  const hints:string[]=[];
+  if(mode!=="auto")hints.push("Área de consulta: "+mode);
+  const data=payload as Record<string,unknown>;
+  if(typeof data.employee_name==="string"&&data.employee_name.length<=120)
+    hints.push("Nombre solicitado: "+data.employee_name);
+  if(typeof data.day==="string"&&/^20\d\d-\d\d-\d\d$/.test(data.day))
+    hints.push("Fecha solicitada: "+data.day);
+  if(typeof data.start_day==="string"&&/^20\d\d-\d\d-\d\d$/.test(data.start_day))
+    hints.push("Inicio de semana: "+data.start_day);
+  if(typeof data.year==="number"&&Number.isInteger(data.year)&&data.year>=2020&&data.year<=2100)
+    hints.push("Año indicado: "+data.year);
+  const localParts=new Intl.DateTimeFormat("en-US",{timeZone:"America/Puerto_Rico",
+    year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
+  const find=(key:string)=>localParts.find(v=>v.type===key)?.value||"";
+  const localDate=find("year")+"-"+find("month")+"-"+find("day");
+  const prompt=String(data.question||"")+
+    "\nContexto temporal: hoy es "+localDate+" en Puerto Rico. "+
+    "Respeta el calendario lunes-domingo y la zona America/Puerto_Rico."+
+    (hints.length?"\nDatos suministrados en el formulario: "+hints.join("; "):"");
+  const hash=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(
+    "instituva-ai-v2-memory-20261203|"+serverSecret));
+  const memoryKey=btoa(String.fromCharCode(...new Uint8Array(hash)))
+    .replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
   const answer=await answerQuestion({
-   question:(payload as {question?:unknown}).question,
+   question:prompt,
    historyToken:typeof token==="string"?token:null,actor,client,reader,
    apiKey:Deno.env.get("OPENAI_API_KEY")||"",
-   memoryKey:Deno.env.get("INSTITUVA_AI_MEMORY_KEY")||""
+   memoryKey
   });
   // Legacy chatbox staging contract: the already-published UI requires these fields.
   // This adapter changes no records or UI and never claims an operational action.
-  const rawMode=(payload as {mode?:unknown}).mode;
   const supported=new Set(["product","attendance","finance","collections","inventory",
     "assets","schedules","notifications","payroll","staff"]);
   const responseMode=typeof rawMode==="string"&&supported.has(rawMode)?rawMode:"product";

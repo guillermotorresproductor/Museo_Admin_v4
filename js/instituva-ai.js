@@ -230,6 +230,7 @@ function bindInstituvaAi() {
   const resetConversation=()=>{
     history.replaceChildren(welcome);
     conversationContext=null;
+    aiV2Token=null;
     result.hidden=true;
     answer.textContent="";
     answer.hidden=false;
@@ -257,6 +258,7 @@ function bindInstituvaAi() {
       updateMode(true);
     }
   });
+  let aiV2Token=null; // Memory-only encrypted context; never persisted.
   let busy=false;
   let accessRevoked=false;
   const canDiagnose=hasPermission("attendance.history.read") && hasPermission("finance.read");
@@ -550,6 +552,9 @@ function bindInstituvaAi() {
       if(accessRevoked)return;
       const request={mode:queryMode,question};
       if(conversationContext)request.conversation_context=conversationContext;
+      if(window.location.hostname==="feat-instituva-ai-agent-v2-r.instituva-app.pages.dev" && aiV2Token)
+        request.conversation_context={...(request.conversation_context||{}),
+          verified_history_token:aiV2Token};
       if (queryMode==="attendance" || queryMode==="auto") {
         if(employee_name)request.employee_name=employee_name;
         if(day)request.day=day;
@@ -557,7 +562,7 @@ function bindInstituvaAi() {
       }
       if (queryMode==="finance") request.year=fiscalYear;
       if (queryMode==="schedules") request.start_day=start_day;
-      const res=await fetch(`${supabaseUrl}/functions/v1/instituva-ai-assistant`,{
+      const res=await fetch(`${supabaseUrl}/functions/v1/${window.location.hostname==="feat-instituva-ai-agent-v2-r.instituva-app.pages.dev"?"instituva-ai-v2":"instituva-ai-assistant"}`,{
         method:"POST",headers,body:JSON.stringify(request),cache:"no-store"
       });
       const body=await res.json().catch(()=>({}));
@@ -580,10 +585,15 @@ function bindInstituvaAi() {
           !Array.isArray(body.sources))
         throw Error("Respuesta del servicio no válida.");
       conversationContext=validatedContext(body.conversation_context);
+      if(window.location.hostname==="feat-instituva-ai-agent-v2-r.instituva-app.pages.dev")
+        aiV2Token=typeof body.conversation_context?.verified_history_token==="string"
+          ?body.conversation_context.verified_history_token:null;
       const displayAnswer=presentationAnswer(body.answer);
       answer.textContent=displayAnswer;
       renderFormattedAnswer(displayAnswer);
-      if (body.mode==="payroll") {
+      if (body.evidence?.agent_v2===true) {
+        evidence.textContent="";
+      } else if (body.mode==="payroll") {
         // Server-provided comparison is already fully scoped and self-contained.
         evidence.textContent="";
       } else if (body.mode==="attendance" && body.evidence?.domain==="attendance") {
