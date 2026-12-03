@@ -43,10 +43,7 @@ Deno.serve(async(req:Request)=>{
   const prodMuseum="a1f597f7-44a2-44b2-9214-93364c2a12ff";
   const prodHost=url==="https://kfokfjngozgcwjpzxcsu.supabase.co";
   const enabled=(stageHost&&actor.museumId===pilotMuseum)||
-    (prodHost&&actor.museumId===prodMuseum)||
-    (Deno.env.get("INSTITUVA_AI_ENABLED")==="true"&&
-    (Deno.env.get("INSTITUVA_AI_MUSEUM_IDS")||"").split(",")
-      .map(s=>s.trim()).includes(actor.museumId));
+    (prodHost&&actor.museumId===prodMuseum);
   if(!enabled)throw Error("NOT_ENABLED");
   // Authenticated RPC executes as the exclusive NOLOGIN read-only SQL role.
   // No service key, database administrator credential, writes or direct table bypass.
