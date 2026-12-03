@@ -81,7 +81,7 @@ Deno.serve(async(req:Request)=>{
   const hash=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(
     "instituva-ai-v2-memory-readonly-20261203|"+secret));
   const memoryKey=btoa(String.fromCharCode(...new Uint8Array(hash)))
-    .replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/,"");
+    .replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
   const answer=await answerQuestion({
    question:prompt,
    historyToken:typeof token==="string"?token:null,actor,client,reader,
