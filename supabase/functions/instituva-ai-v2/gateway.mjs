@@ -86,6 +86,62 @@ export async function readRecords(arg,actor,client,reader=client){
   }
   return {status:"ok",results};
 }
+
+const KB_OWNER="guillermotorresproductor";
+const KB_REPO="Museo_Admin_v4";
+const KB_REF="feat/instituva-ai-agent-v2-readonly-20261203";
+const KB_DOCS=["VOLUMEN_1_FUNDAMENTOS_Y_PERSONAL.md","VOLUMEN_2_OPERACION_FINANZAS_Y_PATRIMONIO.md","VOLUMEN_3_GOBERNANZA_Y_LECCIONES.md"];
+export const KNOWLEDGE_TOC=Object.freeze([
+"0: cómo interpretar, fuentes y evidencia",
+"1: visión, identidad del producto, entornos",
+"2: gobernanza y seguridad de INSTITUVA AI",
+"3: jerarquía, perfiles, permisos, empleados y ejecutivos",
+"4: recursos humanos y Mi Espacio",
+"5: horarios y programación",
+"6: asistencia, ponches y correcciones",
+"7: finanzas y contabilidad",
+"8: nómina, compensación y aprobaciones",
+"9: colecciones y préstamos",
+"10: inventario administrativo",
+"11: calendarios, mantenimiento y ujieres",
+"12: rentas, membresías y Municipio",
+"13: Dirección Ejecutiva",
+"14: documentos, notificaciones y reportes",
+"15: auditoría e incidencias aprendidas",
+"16: orden de investigación del chatbot",
+"17: incertidumbre, confidencialidad",
+"18: estado de los componentes",
+"19: errores y decisiones que no deben repetirse",
+"20: índice de referencias verificables",
+"21: actualización supervisada del conocimiento"
+]);
+export async function readKnowledge(input,actor,fetcher=fetch){
+  if(!allowedObject(input)||!Number.isSafeInteger(input.section)||
+     input.section<0||input.section>21)throw Error("INVALID_QUERY");
+  const n=input.section;
+  const volume=n<=5?KB_DOCS[0]:n<=11?KB_DOCS[1]:KB_DOCS[2];
+  const url="https://api.github.com/repos/"+KB_OWNER+"/"+KB_REPO+
+    "/contents/docs/instituva-ai/knowledge/"+encodeURIComponent(volume)+
+    "?ref="+encodeURIComponent(KB_REF);
+  const resp=await fetcher(url,{headers:{Accept:"application/vnd.github+json"},
+    signal:AbortSignal.timeout(12000)});
+  if(!resp.ok)throw Error("KNOWLEDGE_UNAVAILABLE");
+  const obj=await resp.json();
+  if(obj?.type!=="file"||obj?.size>35000||obj?.encoding!=="base64"||
+     typeof obj?.content!=="string")throw Error("KNOWLEDGE_UNAVAILABLE");
+  const raw=atob(obj.content.replace(/\s/g,""));
+  const content=new TextDecoder("utf-8",{fatal:true}).decode(Uint8Array.from(raw,x=>x.charCodeAt(0)));
+  const pattern=new RegExp("^# "+n+"\\. ", "m");
+  const found=pattern.exec(content);
+  if(!found)throw Error("KNOWLEDGE_UNAVAILABLE");
+  const remaining=content.slice(found.index);
+  const next=/^# [0-9]{1,2}\. /m.exec(remaining.slice(found[0].length));
+  const excerpt=next?remaining.slice(0,found[0].length+next.index):remaining;
+  return {status:"ok",section:n,title:KNOWLEDGE_TOC[n],content:excerpt.slice(0,12000),
+    complete:excerpt.length<=12000,source:"github:"+KB_REPO+":knowledge:"+n,
+    version:"v1.0",reviewed_state:"historical_and_architectural_not_live_data"};
+}
+
 // A fixed upstream host and approved paths prevent unrestricted web access / SSRF.
 const OWNER="guillermotorresproductor";
 const REPO="Museo_Admin_v4";
