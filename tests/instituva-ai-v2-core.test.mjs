@@ -214,3 +214,25 @@ test("el banco documental recupera una sección completa, sin exponer datos vivo
  assert.ok(urlCalled.includes("VOLUMEN_1_FUNDAMENTOS_Y_PERSONAL.md"));
  assert.ok(urlCalled.includes("ref=feat"));
 });
+
+test("el modelo puede consultar conocimiento y después formular respuesta corta",async()=>{
+ const md="# 7. FINANZAS Y CONTABILIDAD\nFinanzas separa presupuesto, factura, cheque y movimiento.\n\n# 8. NÓMINA\nOtra materia.";
+ const b64=btoa(unescape(encodeURIComponent(md)));
+ const fetcher=async()=>({ok:true,json:async()=>({type:"file",size:md.length,encoding:"base64",content:b64})});
+ let n=0;
+ const modelRequest=async (_url,options)=>{
+  const body=JSON.parse(options.body);
+  assert.equal(body.store,false);
+  assert.deepEqual(body.include,["reasoning.encrypted_content"]);
+  n++;
+  return {ok:true,json:async()=>({status:"completed",output:n===1?
+   [{type:"function_call",name:"consultar_conocimiento",call_id:"kb1",arguments:JSON.stringify({section:7})}]:
+   [{type:"message",content:[{type:"output_text",text:"El presupuesto es una proyección; una factura no prueba un pago."}]}]})};
+ };
+ const {client}=fakeClient({});
+ const response=await answerQuestion({question:"¿Diferencia entre presupuesto y factura?",actor:manager,client,
+   apiKey:"fake",memoryKey:"",fetcher,modelRequest});
+ assert.equal(response.answer,"El presupuesto es una proyección; una factura no prueba un pago.");
+ assert.ok(response.sources[0].includes("knowledge:7"));
+ assert.equal(response.actions_executed,false);
+});

@@ -92,6 +92,7 @@ export async function answerQuestion({question,historyToken,actor,client,reader=
   const toolEnabled=turn<MAX_MODEL_REQUESTS-1&&executed<MAX_TOOL_CALLS;
   modelResult=await responseModel({
    model:"gpt-6.2-sol",store:false,parallel_tool_calls:false,
+   include:["reasoning.encrypted_content"],
    reasoning:{effort:"medium"},max_output_tokens:2800,
    instructions:instructions(actor),input,
    ...(toolEnabled?{tools:AGENT_TOOLS}:{})
