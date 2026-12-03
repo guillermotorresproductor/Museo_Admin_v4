@@ -107,6 +107,16 @@ La existencia de una migración, PR, pantalla o test aprobado no implica que una
 
 **Fuentes:** Museo_Admin_v4/docs/architecture/01_PRODUCT_VISION.md, 02_COLLECTIONS_ARCHITECTURE.md, 03_UBIQUITOUS_LANGUAGE.md, 08_AUDIT_AND_TRACEABILITY.md; Instituva_App/docs/architecture/10_IDENTITY_AND_ACCESS_ARCHITECTURE.md.
 
+## 1.5 Dirección física del Museo de la Música de Puerto Rico [HIST]
+
+Direcciones proporcionadas por la Dirección del Museo el 3 de diciembre de 2026 para identificación y consultas institucionales:
+
+- **Calle Carazo km 4, Guaynabo, Puerto Rico 00969.**
+- **66 Calle Carazo, Guaynabo, Puerto Rico 00969.**
+
+Se consideran **dos variantes declaradas de la ubicación del mismo museo**, no dos sedes diferentes. No se ha certificado cuál de las dos es la dirección postal oficial; cuando se requiera precisión postal o geocodificación, cotejar con la fuente oficial. No utilizar estos textos como coordenadas de la geocerca de asistencia: la geocerca operativa se consulta en Supabase `attendance_settings`.
+
+
 ---
 
 # 2. GOBERNANZA GLOBAL E INSTRUCCIONES DE SEGURIDAD [SEG]
