@@ -1,0 +1,114 @@
+name: INSTITUVA AI staging integral certification
+on:
+  workflow_dispatch:
+  push:
+    branches: [staging]
+    paths:
+      - ".github/workflows/instituva-ai-staging-integral-cert.yml"
+      - "js/instituva-ai.js"
+      - "asistente-ia.html"
+permissions:
+  contents: read
+jobs:
+  validate-staging:
+    name: Authenticated staging E2E certification
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    environment: staging
+    env:
+      TEST_EMAIL: ${{ secrets.INSTITUVA_AI_STAGING_TEST_EMAIL }}
+      TEST_PASSWORD: ${{ secrets.INSTITUVA_AI_STAGING_TEST_PASSWORD }}
+    steps:
+      - name: Probe public staging UI, signed context, JWT and GPT-6.2 Sol
+        shell: bash
+        run: |
+          node <<'NODE'
+          const host="https://demo.instituva.com";
+          const api="https://lonpdmxdvbxuagqxztig.supabase.co";
+          const fn=api+"/functions/v1/instituva-ai-assistant";
+          const results=[];
+          const pass=(name,ok,reason="")=>{
+            results.push({name,status:ok?"PASS":"FAIL",reason});
+            process.stdout.write((ok?"PASS":"FAIL")+" "+name+(reason?" ["+reason+"]":"")+"\n");
+          };
+          const http=async(url,opts={})=>{
+            const result=await fetch(url,{...opts,signal:AbortSignal.timeout(18000),headers:{"cache-control":"no-cache",...(opts.headers||{})}});
+            const data=await result.text();
+            return {status:result.status,ok:result.ok,text:data,json:()=>{try{return JSON.parse(data)}catch{return null}}};
+          };
+          (async()=>{
+            let script=null,config=null;
+            try {
+              const [html,js,cfg]=await Promise.all([
+                http(host+"/asistente-ia.html?cert="+Date.now()),
+                http(host+"/js/instituva-ai.js?cert="+Date.now()),
+                http(host+"/js/config.js?cert="+Date.now())
+              ]);
+              pass("Staging HTML published",html.ok && html.text.includes("20261202-signed-context-v82"),"HTTP "+html.status);
+              pass("Staging JS signed-token support",js.ok&&js.text.includes("const signed=raw.verified_history_token"),"HTTP "+js.status);
+              pass("Host strictly bound to staging Supabase",cfg.ok&&cfg.text.includes('"demo.instituva.com": "staging"')&&cfg.text.includes("https://lonpdmxdvbxuagqxztig.supabase.co"),"HTTP "+cfg.status);
+              script=js.text;config=cfg.text;
+            }catch(e){pass("Public staging hosting",false,e.name||"network_error");}
+            try{
+              const unauth=await http(fn,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({question:"Test de acceso"})});
+              pass("Missing JWT rejected",unauth.status===401,"HTTP "+unauth.status);
+              const invalid=await http(fn,{method:"POST",headers:{"authorization":"Bearer invalid-jwt","content-type":"application/json"},body:JSON.stringify({question:"Test de acceso"})});
+              pass("Invalid JWT rejected",invalid.status===401,"HTTP "+invalid.status);
+            }catch(e){pass("Staging JWT perimeter reachable",false,e.name||"network_error");}
+            const email=process.env.TEST_EMAIL||"",password=process.env.TEST_PASSWORD||"";
+            if(!email||!password){
+              pass("Authorized real QA sign-in",false,"No pre-existing staging QA credentials configured; no impersonation or synthetic users");
+            }else if(!config){
+              pass("Authorized real QA sign-in",false,"Staging config unavailable");
+            }else {
+              const match=config.match(/staging:\s*Object\.freeze\(\{[\s\S]*?supabasePublishableKey:\s*"([^"]+)"/);
+              if(!match){pass("Staging key configuration",false,"Unable to read publishable key");}
+              else{
+                const key=match[1];
+                try {
+                  const auth=await http(api+"/auth/v1/token?grant_type=password",{
+                    method:"POST",headers:{"apikey":key,"content-type":"application/json"},
+                    body:JSON.stringify({email,password})
+                  });
+                  const token=auth.json()?.access_token;
+                  pass("Authorized QA account login",Boolean(auth.ok&&token),"HTTP "+auth.status);
+                  if(token){
+                    const ask=async(question,context)=>{
+                      const response=await http(fn,{
+                        method:"POST",
+                        headers:{"apikey":key,"authorization":"Bearer "+token,"content-type":"application/json"},
+                        body:JSON.stringify({mode:"auto",question,...(context?{conversation_context:context}:{})})
+                      });
+                      return {http:response.status,...(response.json()||{})};
+                    };
+                    const a=await ask("¿Cuántos empleados activos tiene el museo? Consulta los registros autorizados.");
+                    const safe=x=>x.http===200&&x.read_only===true&&x.actions_executed===false;
+                    pass("Authenticated staff investigation",safe(a)&&a.mode==="staff"&&a.sources?.length>0,
+                      "HTTP "+a.http+" / mode "+String(a.mode||"unknown"));
+                    pass("Server creates signed conversation history",safe(a)&&typeof a.conversation_context?.verified_history_token==="string");
+                    if(safe(a)&&a.conversation_context?.verified_history_token){
+                      const b=await ask("¿De dónde obtuviste ese número y cuáles son los límites del resultado?",a.conversation_context);
+                      pass("Live conversational continuity",safe(b)&&b.evidence?.assistant?.prior_context==="staff",
+                        "HTTP "+b.http+" / route "+String(b.evidence?.assistant?.route_source||"unknown"));
+                    }else pass("Live conversational continuity",false,"First query did not supply signed conversation context");
+                    const c=await ask("Relaciona el total de empleados, los registros financieros y el inventario. Consulta los módulos autorizados e indica los límites de los conteos.");
+                    pass("Authenticated multi-module investigation",safe(c)&&c.evidence?.aggregate_tools_read>=2,
+                      "HTTP "+c.http+" / tools "+String(c.evidence?.aggregate_tools_read??"none"));
+                    const k=await ask("Según la gobernanza institucional aprobada, ¿cómo deben separarse las funciones de preparación, aprobación y pago de nómina?");
+                    pass("Institutional source-grounded reasoning",safe(k)&&k.sources?.some(s=>/GOVERNANCE_FINANCE_PAYROLL/i.test(s)),
+                      "HTTP "+k.http+" / sources "+String(k.sources?.length??0));
+                  }
+                }catch(e){pass("Live authenticated end-to-end",false,e.name||"network_error");}
+              }
+            }
+            const passed=results.filter(x=>x.status==="PASS").length;
+            const lines=["# INSTITUVA AI staging certification", "",
+              "Staging-only, read-only automated test. No credentials or individual records in logs.",
+              "", "| Test | Result | Note |","|---|---|---|",
+              ...results.map(r=>"| "+r.name+" | "+r.status+" | "+r.reason.replace(/\|/g,"/")+" |"),
+              "", "Passed: "+passed+"/"+results.length];
+            const fs=await import("node:fs");
+            if(process.env.GITHUB_STEP_SUMMARY)fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,lines.join("\n")+"\n");
+            if(passed!==results.length)process.exitCode=1;
+          })().catch(error=>{process.stderr.write("Certification error: "+String(error.name||"internal")+"\n");process.exitCode=1;});
+          NODE
