@@ -42,3 +42,12 @@ test("reader exposes only SELECT/count and tenant-scoped RPC without write metho
  await assert.rejects(reader.from("employee_shifts").select("id")
    .eq("museum_id","00000000-0000-0000-0000-000000000000").range(0,3),/FORBIDDEN/);
 });
+
+test("database reader accepts modern PostgREST JWT claims without relaxing permissions",()=>{
+ const sql=fs.readFileSync("supabase/migrations/20261203_instituva_ai_reader_jwt_claims_compat.sql","utf8");
+ assert.match(sql,/current_setting\('request\.jwt\.claims',true\)/);
+ assert.match(sql,/current_setting\('request\.jwt\.claim\.sub',true\)/);
+ assert.match(sql,/TO instituva_ai_reader/);
+ assert.match(sql,/IF v_actor IS NULL/);
+ assert.doesNotMatch(sql,/GRANT (?:INSERT|UPDATE|DELETE)/);
+});
