@@ -89,7 +89,9 @@ export async function readRecords(arg,actor,client,reader=client){
 
 const KB_OWNER="guillermotorresproductor";
 const KB_REPO="Museo_Admin_v4";
-const KB_REF="feat/instituva-ai-agent-v2-readonly-20261203";
+// Production consumes reviewed content on main; staging keeps its isolated branch.
+const KB_REF=globalThis.Deno?.env?.get("SUPABASE_URL")==="https://kfokfjngozgcwjpzxcsu.supabase.co"
+  ?"main":"feat/instituva-ai-agent-v2-readonly-20261203";
 const KB_DOCS=["VOLUMEN_1_FUNDAMENTOS_Y_PERSONAL.md","VOLUMEN_2_OPERACION_FINANZAS_Y_PATRIMONIO.md","VOLUMEN_3_GOBERNANZA_Y_LECCIONES.md"];
 export const KNOWLEDGE_TOC=Object.freeze([
 "0: cómo interpretar, fuentes y evidencia",
