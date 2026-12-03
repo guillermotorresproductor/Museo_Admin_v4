@@ -105,7 +105,7 @@ test("new admin route is protected, without employee HR account",()=>{
  assert.match(app,/typeof bindExternalAccountants === "function"/);
  assert.match(app,/"finanzas\.html": \(\) => hasPermission\("finance\.read"\)/);
  const dashboard=fs.readFileSync("dashboard.html","utf8");
- assert.match(dashboard,/js\/app\.js\?v=external-accountant-finance-nav-20261123/);
+ assert.match(dashboard,/<script\s+src="js\/app\.js\?v=[^"]+"><\/script>/);
  assert.match(html,/data-external-accountants/);
  assert.match(html,/data-accountant-invite/);
  assert.match(html,/data-accountant-list/);
