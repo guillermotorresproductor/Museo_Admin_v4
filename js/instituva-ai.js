@@ -42,9 +42,6 @@ function bindInstituvaAi() {
   const result=root.querySelector("[data-ai-result]");
   const answer=root.querySelector("[data-ai-answer]");
   const formattedAnswer=root.querySelector("[data-ai-answer-formatted]");
-  const evidence=root.querySelector("[data-ai-evidence]");
-  const sources=root.querySelector("[data-ai-sources]");
-  const sourceDetails=root.querySelector("[data-ai-sources-details]");
   const choices=root.querySelector("[data-ai-employee-choices]");
   const choicesQuestion=root.querySelector("[data-ai-choices-question]");
   const choicesList=root.querySelector("[data-ai-choices-list]");
@@ -72,29 +69,13 @@ function bindInstituvaAi() {
     }
     target.appendChild(document.createTextNode(value.slice(last)));
   };
-  // Only verified institutional HTTPS sources are linkified. Other references
-  // remain inert text; no HTML parsing or arbitrary navigation targets.
-  const appendSource=(container,reference)=>{
-    const raw=String(reference).slice(0,500);
-    const item=document.createElement("li");
-    const allowed=["museodelamusicadepr.com","instituva.com",
-      "guaynabocity.gov.pr","icp.pr.gov","pr.gov"];
-    let trusted=false;
-    try{
-      const url=new URL(raw);
-      trusted=url.protocol==="https:"&&!url.username&&!url.password&&
-        allowed.some(host=>url.hostname===host||url.hostname.endsWith("."+host));
-    }catch{}
-    if(trusted){
-      const link=document.createElement("a");
-      link.href=raw;
-      link.textContent=raw;
-      link.target="_blank";
-      link.rel="noopener noreferrer";
-      item.appendChild(link);
-    }else item.textContent=raw;
-    container.appendChild(item);
-  };
+  // Source verification remains server-side. This UI displays answers only.
+  // Strip source lists left in archived conversations by older interface versions.
+  const stripVisibleProvenance=(raw)=>String(raw??"")
+    .replace(/\n\s*Fuentes?(?: documentales)?(?: consultadas| verificadas)?\s*:[\s\S]*$/i,"")
+    .replace(/(?:^|\n)\s*(?:Fuentes?|Referencias?)\s*:\s*(?:https?:\/\/|supabase:|github:|web:)[^\n]*/gim,"")
+    .replace(/\s+Fuentes?\s*:\s*https?:\/\/[^\s]+/gi,"")
+    .trim();
   const appendMessage=(role,message)=>{
     const article=document.createElement("article");
     article.className="ai-chat-message ai-chat-message--"+(role==="user"?"user":"assistant");
@@ -114,7 +95,7 @@ function bindInstituvaAi() {
   // Format only the closed server-produced diagnosis structure. If it changes,
   // fall back to the original text without guessing sections or interpreting HTML.
   // Strip only the redundant stock preamble; preserve all diagnostic evidence.
-  const presentationAnswer=(raw)=>String(raw).replace(
+  const presentationAnswer=(raw)=>stripVisibleProvenance(raw).replace(
     /^INSTITUVA — DIAGNÓSTICO PRELIMINAR\nOrientación de solo lectura\. No se ejecutó ninguna operación sobre los registros operacionales\.\n/,
     "INSTITUVA — DIAGNÓSTICO PRELIMINAR\n"
   );
@@ -194,10 +175,7 @@ function bindInstituvaAi() {
   };
   const archiveResult=()=>{
     if(result.hidden)return;
-    const lines=[answer.textContent,evidence.textContent];
-    const refs=Array.from(sources.children||[]).map(item=>item.textContent);
-    if(refs.length)lines.push("Fuentes consultadas:\n"+refs.join("\n"));
-    appendMessage("assistant",lines.filter(Boolean).join("\n\n"));
+    appendMessage("assistant",stripVisibleProvenance(answer.textContent));
     result.hidden=true;
     saveConversation();
   };
@@ -278,9 +256,6 @@ function bindInstituvaAi() {
     answer.hidden=false;
     formattedAnswer.replaceChildren();
     formattedAnswer.hidden=true;
-    evidence.textContent="";
-    sources.replaceChildren();
-    sourceDetails.hidden=true;
     selectedEmployeeId=null;
     clearChoices();
     employee.value="";
@@ -404,14 +379,11 @@ function bindInstituvaAi() {
         text:String(item.querySelector(".ai-chat-body")?.textContent||"").slice(0,14000)
       }));
     const currentResult=result.hidden?null:{
-      answer:String(answer.textContent||"").slice(0,14000),
-      evidence:String(evidence.textContent||"").slice(0,1300),
-      sources:Array.from(sources.children).slice(0,12)
-        .map(item=>String(item.textContent||"").slice(0,500))
+      answer:stripVisibleProvenance(answer.textContent).slice(0,14000)
     };
     try{
       const serialized=JSON.stringify({
-        version:1,user:mountedUserId,museum:verifiedMuseum,grants:mountedGrants,
+        version:2,user:mountedUserId,museum:verifiedMuseum,grants:mountedGrants,
         time:Date.now(),mode:String(mode.value),messages,currentResult,conversationContext
       });
       if(serialized.length<70000)sessionStorage.setItem(continuityKey,serialized);
@@ -428,7 +400,7 @@ function bindInstituvaAi() {
       if(raw.length>70000)throw Error("BAD_SIZE");
       stored=JSON.parse(raw);
     }catch{clearContinuity();return;}
-    if(!stored || stored.version!==1 || stored.user!==mountedUserId ||
+    if(!stored || ![1,2].includes(stored.version) || stored.user!==mountedUserId ||
       stored.museum!==verifiedMuseum || stored.grants!==mountedGrants ||
       !Number.isFinite(stored.time) ||
       Date.now()-stored.time<0 || Date.now()-stored.time>continuityMaxAgeMs ||
@@ -449,18 +421,11 @@ function bindInstituvaAi() {
       }
       if(stored.currentResult){
         const item=stored.currentResult;
-        if(typeof item.answer!=="string" || item.answer.length>14000 ||
-          typeof item.evidence!=="string" || item.evidence.length>1300 ||
-          !Array.isArray(item.sources) || item.sources.length>12 ||
-          item.sources.some(s=>typeof s!=="string" || s.length>500))
+        if(typeof item.answer!=="string" || item.answer.length>14000)
           throw Error("INVALID_RESULT");
         const displayAnswer=presentationAnswer(item.answer);
         answer.textContent=displayAnswer;
         renderFormattedAnswer(displayAnswer);
-        evidence.textContent=item.evidence;
-        sources.replaceChildren();
-        for(const ref of item.sources)appendSource(sources,ref);
-        sourceDetails.hidden=item.sources.length===0;
         result.hidden=false;
       }
       status.textContent="";
@@ -581,10 +546,7 @@ function bindInstituvaAi() {
     formattedAnswer.replaceChildren();
     formattedAnswer.hidden=true;
     answer.hidden=false;
-    evidence.textContent="";
-    sources.replaceChildren();
-    sourceDetails.hidden=true;
-    status.textContent="Consultando las fuentes autorizadas...";
+    status.textContent="Preparando respuesta...";
     try {
       const headers=await supabaseAuthHeaders();
       if(accessRevoked)return;
@@ -629,38 +591,7 @@ function bindInstituvaAi() {
       const displayAnswer=presentationAnswer(body.answer);
       answer.textContent=displayAnswer;
       renderFormattedAnswer(displayAnswer);
-      if (body.evidence?.agent_v2===true) {
-        evidence.textContent="";
-      } else if (body.mode==="payroll") {
-        // Server-provided comparison is already fully scoped and self-contained.
-        evidence.textContent="";
-      } else if (body.mode==="attendance" && body.evidence?.domain==="attendance") {
-        evidence.textContent="";
-      } else if (body.mode==="attendance") {
-        const dayOffPunchCoincidence=body.evidence?.schedule_day_off_with_punches===true;
-        evidence.textContent=`Fuente: asistencia de ${String(body.evidence?.employee||"").slice(0,120)}; fecha ${String(body.evidence?.date||day)}. Ponches efectivos: ${Number(body.evidence?.punch_count||0)}. Intentos rechazados: ${Number(body.evidence?.rejected_attempt_count||0)} (secuencia inválida: ${Number(body.evidence?.invalid_sequence_attempts||0)}). Alertas activas: ${Number(body.evidence?.active_alert_count||0)}; revisadas o resueltas: ${Number(body.evidence?.reviewed_or_resolved_alert_count||0)}. ${dayOffPunchCoincidence?"Observación: día libre registrado y ponches en la misma fecha; cotejar turnos y correcciones manualmente, no prueba incumplimiento. ":""}El conteo no confirma una causa. Solo lectura.`;
-      } else if (body.mode==="finance") {
-        const otherBudgetCategories=Number(body.evidence?.category_labels_redacted_records||0);
-        evidence.textContent=`Presupuesto del año ${Number(body.evidence?.year||fiscalYear)}; celdas consultadas: ${Number(body.evidence?.record_count||0)}. ${otherBudgetCategories>0?`${otherBudgetCategories} registros con categoría no reconocida (importes incluidos en el total). `:""}No equivale a pagos ni cobros conciliados. Solo lectura.`;
-      } else if (body.mode==="collections") {
-        evidence.textContent=`Colecciones: ${Number(body.evidence?.item_count||0)} piezas; ${Number(body.evidence?.photo_count||0)} fotografías; ${Number(body.evidence?.history_count||0)} movimientos históricos. ${Number(body.evidence?.items_without_photos||0)} piezas sin fotografía registrada; esto no implica necesariamente un error. Solo lectura.`;
-      } else if (body.mode==="inventory") {
-        evidence.textContent=`Inventario: ${Number(body.evidence?.record_count||0)} registros; ${Number(body.evidence?.missing_photo_records||0)} sin fotografía asociada; ${Number(body.evidence?.archived_records||0)} archivados. Son datos administrativos, no una inspección física. Solo lectura.`;
-      } else if (body.mode==="assets") {
-        evidence.textContent=`Comparación documental de módulos: ${Number(body.evidence?.collections_visible_count||0)} registros visibles en Colecciones y ${Number(body.evidence?.inventory_visible_count||0)} registros visibles en Inventario. No son equivalentes entre sí ni prueban faltantes, duplicados o existencia física. Solo lectura.`;
-      } else if (body.mode==="schedules") {
-        evidence.textContent=`Horarios: ${Number(body.evidence?.record_count||0)} turnos entre ${String(body.evidence?.start_date||start_day)} y la fecha final exclusiva ${String(body.evidence?.end_date_exclusive||"")}. Posibles solapamientos: ${Number(body.evidence?.potential_overlap_pairs||0)}. Esto no prueba publicación ni asistencia. Solo lectura.`;
-      } else if (body.mode==="notifications") {
-        evidence.textContent=`Mis notificaciones (últimos 30 días): ${Number(body.evidence?.notification_count||0)} registradas, ${Number(body.evidence?.unread_count||0)} sin marcar como leídas. No acredita entrega por correo, SMS o push. Solo lectura.`;
-      } else {
-        evidence.textContent="";
-      }
-      // Provenance is rendered as literal text, never as HTML or clickable user-supplied URLs.
-      // Keep references intact instead of silently cutting the source list at 1,200 chars.
-      sources.replaceChildren();
-      const refs=body.sources.slice(0,20);
-      for(const reference of refs)appendSource(sources,reference);
-      sourceDetails.hidden=refs.length===0;
+      // Sources are verified and retained by the API, but not rendered in chat.
       result.hidden=false;
       // One query is independent of the next. Do not carry a selected employee
       // into an unrelated subsequent question.
