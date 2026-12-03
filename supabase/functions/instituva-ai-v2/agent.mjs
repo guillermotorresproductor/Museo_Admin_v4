@@ -95,7 +95,7 @@ export async function answerQuestion({question,historyToken,actor,client,reader=
    include:["reasoning.encrypted_content"],
    reasoning:{effort:"medium"},max_output_tokens:2800,
    instructions:instructions(actor),input,
-   ...(toolEnabled?{tools:AGENT_TOOLS}:{})
+   ...(toolEnabled?{tools:AGENT_TOOLS,...(turn===0?{tool_choice:"required"}:{})}:{})
   },apiKey,modelRequest);
   const calls=toolEnabled?modelResult.output.filter(x=>x?.type==="function_call"):[];
   if(calls.length===0)break;
