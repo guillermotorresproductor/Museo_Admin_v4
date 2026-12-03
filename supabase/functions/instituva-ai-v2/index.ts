@@ -1,0 +1,54 @@
+import {createClient} from "npm:@supabase/supabase-js@2";
+import {corsHeaders} from "../_shared/security.ts";
+import {verifyActor} from "./catalog.mjs";
+import {answerQuestion} from "./agent.mjs";
+
+const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{
+ status,headers:{...corsHeaders,"Content-Type":"application/json","Cache-Control":"no-store"}});
+function errorStatus(e:unknown){
+ const code=e instanceof Error?e.message:"ERROR";
+ if(code==="AUTH_REQUIRED")return [401,"Inicia sesión."];
+ if(code==="FORBIDDEN")return [403,"Acceso no autorizado."];
+ if(code==="INVALID_REQUEST")return [400,"Pregunta inválida."];
+ if(code==="NOT_CONFIGURED")return [503,"Asistente no configurado."];
+ return [502,"No se pudo completar la consulta. Ningún registro fue modificado."];
+}
+Deno.serve(async(req:Request)=>{
+ if(req.method==="OPTIONS")return new Response("ok",{headers:corsHeaders});
+ if(req.method!=="POST")return json({error:"Método no permitido."},405);
+ try{
+  const bearer=req.headers.get("Authorization");
+  if(!bearer?.startsWith("Bearer "))throw Error("AUTH_REQUIRED");
+  const url=Deno.env.get("SUPABASE_URL");
+  const key=Deno.env.get("SUPABASE_PUBLISHABLE_KEY")||Deno.env.get("SUPABASE_ANON_KEY");
+  if(!url||!key)throw Error("NOT_CONFIGURED");
+  // Delegated JWT + RLS only. No service role, SQL API, mutations or elevated credentials.
+  const client=createClient(url,key,{global:{headers:{Authorization:bearer}},
+   auth:{persistSession:false,autoRefreshToken:false}});
+  const {data:{user},error:authError}=await client.auth.getUser();
+  if(authError||!user)throw Error("AUTH_REQUIRED");
+  const {data:profile,error:profileError}=await client.from("profiles")
+   .select("id,museum_id,status").eq("id",user.id).single();
+  if(profileError||!profile)throw Error("FORBIDDEN");
+  const {data:staff,error:staffError}=await client.from("employees")
+   .select("profile_id,museum_id,status,access_profile")
+   .eq("profile_id",user.id).eq("museum_id",profile.museum_id).eq("status","activo").limit(2);
+  if(staffError||!Array.isArray(staff)||staff.length!==1)throw Error("FORBIDDEN");
+  const actor=verifyActor(profile,staff[0],user.id);
+  const payload=await req.json().catch(()=>null);
+  if(!payload||typeof payload!=="object")throw Error("INVALID_REQUEST");
+  const token=(payload as {conversation_context?:{verified_history_token?:unknown}})
+   .conversation_context?.verified_history_token;
+  const answer=await answerQuestion({
+   question:(payload as {question?:unknown}).question,
+   historyToken:typeof token==="string"?token:null,actor,client,
+   apiKey:Deno.env.get("OPENAI_API_KEY")||"",
+   memoryKey:Deno.env.get("INSTITUVA_AI_MEMORY_KEY")||""
+  });
+  return json(answer);
+ }catch(e){
+  const [status,message]=errorStatus(e);
+  console.error(JSON.stringify({instituva_ai_v2_status:status})); // No PII or prompts.
+  return json({error:message},Number(status));
+ }
+});
