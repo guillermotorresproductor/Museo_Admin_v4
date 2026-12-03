@@ -52,11 +52,11 @@ function safeFailure(error){
  return ["FORBIDDEN","INVALID_QUERY","QUERY_FAILED","INCOMPLETE_AGGREGATE",
   "NON_NUMERIC_AGGREGATE","REPOSITORY_UNAVAILABLE"].includes(e)?e:"QUERY_FAILED";
 }
-export async function dispatchTool(call,actor,client,fetcher){
+export async function dispatchTool(call,actor,client,reader,fetcher){
  let args;
  try{args=JSON.parse(call.arguments);}catch{return {status:"invalid_arguments"};}
  try{
-  if(call.name==="consultar_registros")return await readRecords(args,actor,client);
+  if(call.name==="consultar_registros")return await readRecords(args,actor,client,reader);
   if(call.name==="leer_repositorio")return await readRepository(args,actor,fetcher);
   return {status:"not_allowed"};
  }catch(e){return {status:"error",code:safeFailure(e)};}
@@ -70,7 +70,7 @@ async function responseModel(body,key,request){
  if(result?.status!=="completed"||!Array.isArray(result.output))throw Error("MODEL_INCOMPLETE");
  return result;
 }
-export async function answerQuestion({question,historyToken,actor,client,apiKey,memoryKey,
+export async function answerQuestion({question,historyToken,actor,client,reader=client,apiKey,memoryKey,
   fetcher=fetch,modelRequest=fetch}){
  if(typeof question!=="string"||question.trim().length<2||question.length>1000)throw Error("INVALID_REQUEST");
  if(!apiKey)throw Error("NOT_CONFIGURED");
@@ -96,7 +96,7 @@ export async function answerQuestion({question,historyToken,actor,client,apiKey,
    if(executed>=MAX_TOOL_CALLS)break;
    executed++;
    if(typeof call.call_id!=="string"||typeof call.arguments!=="string")throw Error("MODEL_INCOMPLETE");
-   const result=await dispatchTool(call,actor,client,fetcher);
+   const result=await dispatchTool(call,actor,client,reader,fetcher);
    if(result.status==="ok"){
     // Directory listings locate material, but are not evidence for factual answers.
     if(!Array.isArray(result.paths))usedSource=true;

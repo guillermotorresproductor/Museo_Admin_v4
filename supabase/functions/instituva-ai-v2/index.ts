@@ -1,6 +1,6 @@
 import {createClient} from "npm:@supabase/supabase-js@2";
 import {corsHeaders} from "../_shared/security.ts";
-import {verifyActor} from "./catalog.mjs";
+import {verifyActor,assertCatalogAccess} from "./catalog.mjs";
 import {answerQuestion} from "./agent.mjs";
 
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{
@@ -35,13 +35,22 @@ Deno.serve(async(req:Request)=>{
    .eq("profile_id",user.id).eq("museum_id",profile.museum_id).eq("status","activo").limit(2);
   if(staffError||!Array.isArray(staff)||staff.length!==1)throw Error("FORBIDDEN");
   const actor=verifyActor(profile,staff[0],user.id);
+  // This privileged client stays ONLY on the server. The exposed adapter supports
+  // SELECT builders, never table mutations, RPC, storage, auth admin or SQL.
+  const serverSecret=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if(!serverSecret)throw Error("NOT_CONFIGURED");
+  const serverClient=createClient(url,serverSecret,{auth:{persistSession:false,autoRefreshToken:false}});
+  const reader=Object.freeze({from:(table:string)=>{
+   assertCatalogAccess(table,actor);
+   return Object.freeze({select:(fields:string,options?:object)=>serverClient.from(table).select(fields,options)});
+  }});
   const payload=await req.json().catch(()=>null);
   if(!payload||typeof payload!=="object")throw Error("INVALID_REQUEST");
   const token=(payload as {conversation_context?:{verified_history_token?:unknown}})
    .conversation_context?.verified_history_token;
   const answer=await answerQuestion({
    question:(payload as {question?:unknown}).question,
-   historyToken:typeof token==="string"?token:null,actor,client,
+   historyToken:typeof token==="string"?token:null,actor,client,reader,
    apiKey:Deno.env.get("OPENAI_API_KEY")||"",
    memoryKey:Deno.env.get("INSTITUVA_AI_MEMORY_KEY")||""
   });

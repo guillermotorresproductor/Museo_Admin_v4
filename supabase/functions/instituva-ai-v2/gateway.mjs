@@ -45,13 +45,13 @@ async function permitted(client,spec){
   const m=await client.rpc("module_profile_allows",{module_code:spec.module});
   return !m.error&&m.data===true;
 }
-export async function readRecords(arg,actor,client){
+export async function readRecords(arg,actor,client,reader=client){
   const queries=parseQueries(arg,actor);
   const results=[];
   for(const q of queries){
     if(!await permitted(client,q.spec))throw Error("FORBIDDEN");
     if(q.operation==="count"){
-      const r=await build(client,q,actor.museumId,"id",true);
+      const r=await build(reader,q,actor.museumId,"id",true);
       if(r.error||!Number.isInteger(r.count))throw Error("QUERY_FAILED");
       results.push({table:q.table,operation:q.operation,count:r.count,source:"supabase:"+q.table});
       continue;
@@ -62,7 +62,7 @@ export async function readRecords(arg,actor,client){
     let complete=false;
     for(let start=0;start<cap;start+=100){
       const end=Math.min(cap-1,start+99);
-      const response=await build(client,q,actor.museumId,columns.join(",")).order("id",{ascending:true}).range(start,end);
+      const response=await build(reader,q,actor.museumId,columns.join(",")).order("id",{ascending:true}).range(start,end);
       if(response.error||!Array.isArray(response.data))throw Error("QUERY_FAILED");
       if(response.data.some(x=>x.museum_id!==actor.museumId))throw Error("FORBIDDEN");
       rows.push(...response.data);

@@ -87,6 +87,17 @@ test("consulta general por identidad y posterior asistencia, sin hardcodear nomb
  assert.equal(log.reads.length,2);
  for(const read of log.reads)assert.ok(read.filters.some(([c,o,v])=>c==="museum_id"&&o==="eq"&&v===museo));
 });
+test("lectura directiva autorizada usa lector protegido, no la RLS limitada al empleado",async()=>{
+ const {client:caller,log:callerLog}=fakeClient({attendance_events:[]},true);
+ const {client:reader,log:readerLog}=fakeClient({attendance_events:[
+  {id:"e1",museum_id:museo,employee_id:"p7",event_type:"clock_in"}]},true);
+ const result=await readRecords(query("attendance_events","list",["id","employee_id"],
+  [{column:"employee_id",operator:"eq",value:"p7"}]),admin,caller,reader);
+ assert.equal(result.results[0].rows.length,1);
+ assert.equal(callerLog.reads.length,0);
+ assert.equal(readerLog.reads.length,1);
+ assert.ok(readerLog.reads[0].filters.some(([key,op,value])=>key==="museum_id"&&value===museo));
+});
 test("deniega lecturas si RPC rechaza permiso",async()=>{
  const {client,log}=fakeClient({},false);
  await assert.rejects(readRecords(query("calendar_events"),admin,client),/FORBIDDEN/);
