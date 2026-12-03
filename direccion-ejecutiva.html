@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Museo Admin v4.0 | Dirección Ejecutiva</title>
   <link rel="stylesheet" href="css/main.css?v=employee-sensitive-20260721">
+  <link rel="stylesheet" href="css/password-visibility.css?v=20261203-1">
 </head>
 <body>
   <div class="app-shell">
@@ -24,7 +25,12 @@
             </div>
             <div class="field">
               <label for="executive-password">Contraseña</label>
-              <input id="executive-password" name="password" type="password" autocomplete="current-password" required>
+              <div class="password-entry">
+                <input id="executive-password" name="password" type="password" autocomplete="current-password" required>
+                <button type="button" class="password-visibility-toggle" data-password-visibility="executive-password" aria-controls="executive-password" aria-label="Mostrar contraseña" aria-pressed="false" title="Mostrar contraseña">
+                  <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><path data-visibility-slash d="M3 3l18 18" hidden/></svg>
+                </button>
+              </div>
             </div>
             <button class="button submit-button" type="submit">Confirmar acceso</button>
           </form>
@@ -44,5 +50,6 @@
   <script src="js/config.js?v=20261126-ai-cross-module-1"></script><script src="js/time-format.js?v=us-time-20261028"></script>
   <script src="js/services/supabase.js?v=module-profiles-20260918"></script>
   <script src="js/app.js?v=20261126-ai-cross-module-1"></script>
+  <script src="js/password-visibility-gates.js?v=20261203-1"></script>
 </body>
 </html>
