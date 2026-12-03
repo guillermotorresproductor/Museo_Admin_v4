@@ -147,3 +147,14 @@ test("web questions cannot cite GitHub as a substitute when approved web search 
  assert.ok(outer>=2);
  assert.equal(answer.sources.length,0);
 });
+
+test("SQL geofence classifies proven outside points but never discloses GPS",async()=>{
+ const fs=await import("node:fs");
+ const migration=fs.readFileSync("supabase/migrations/20261203_instituva_ai_geofence_distance_verdict.sql","utf8");
+ assert.match(migration,/a\.result='presence_validation_failed'/);
+ assert.match(migration,/a\.radius_m\+a\.gps_accuracy/);
+ assert.match(migration,/geofence_radius_meters/);
+ assert.match(migration,/USING \(museum_id=public\.current_user_museum_id\(\)\)/);
+ assert.match(migration,/IN \('direct_geofence','accuracy_compensated'\)/);
+ assert.doesNotMatch(migration,/GRANT (?:INSERT|UPDATE|DELETE)/);
+});
