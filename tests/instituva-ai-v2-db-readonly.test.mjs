@@ -51,3 +51,16 @@ test("database reader accepts modern PostgREST JWT claims without relaxing permi
  assert.match(sql,/IF v_actor IS NULL/);
  assert.doesNotMatch(sql,/GRANT (?:INSERT|UPDATE|DELETE)/);
 });
+
+test("protected list reader allows only its internal museum_id field in addition to approved columns",()=>{
+ const sql=fs.readFileSync("supabase/migrations/20261203_instituva_ai_reader_internal_tenant_field.sql","utf8");
+ const reader=fs.readFileSync("supabase/functions/instituva-ai-v2/gateway.mjs","utf8");
+ assert.match(sql,/jsonb_array_length\(v_fields\) NOT BETWEEN 1 AND 9/);
+ assert.match(sql,/IF v_field<>'museum_id' AND NOT \(v_field=ANY\(v_resource.allowed_columns\)\)/);
+ assert.match(sql,/SECURITY DEFINER/);
+ assert.match(sql,/v_museum IS DISTINCT FROM public.current_user_museum_id\(\)/);
+ assert.match(sql,/v_resource\.allowed_columns/);
+ assert.doesNotMatch(sql,/GRANT (?:INSERT|UPDATE|DELETE)/);
+ assert.match(reader,/const columns=\[\.\.\.new Set\(\[\.\.\.q\.fields,/);
+ assert.match(reader,/"museum_id"\]\)\]/);
+});
