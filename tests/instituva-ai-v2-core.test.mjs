@@ -114,6 +114,27 @@ test("GitHub jamás permite rutas arbitrarias ni código para gerente",async()=>
  assert.equal(result.status,"ok");
  assert.ok(result.content.includes("procedimiento"));
 });
+test("gerente no puede leer documentos generales o financieros desde GitHub",async()=>{
+ await assert.rejects(readRepository({operation:"read",path:"docs/finance-production-recovery.md"},manager),/FORBIDDEN/);
+ await assert.rejects(readRepository({operation:"list",path:"docs"},manager),/FORBIDDEN/);
+ const payload=[{type:"file",path:"docs/instituva-ai/knowledge/README.md"}];
+ const fetcher=async()=>({ok:true,json:async()=>payload});
+ const result=await readRepository({operation:"list",path:"docs/instituva-ai/knowledge"},manager,fetcher);
+ assert.equal(result.paths.length,1);
+});
+test("lista de GitHub sin contenido no se presenta como evidencia suficiente",async()=>{
+ const fetcher=async()=>({ok:true,json:async()=>[{type:"file",path:"docs/instituva-ai/knowledge/README.md"}]});
+ let n=0;
+ const modelRequest=async()=>({ok:true,json:async()=>({
+  status:"completed",output:++n===1?[{type:"function_call",name:"leer_repositorio",call_id:"g1",
+   arguments:JSON.stringify({operation:"list",path:"docs/instituva-ai/knowledge"})}]:
+   [{type:"message",content:[{type:"output_text",text:"Documento verificado."}]}]
+ })});
+ const {client}=fakeClient({});
+ const result=await answerQuestion({question:"¿Qué dice el documento?",actor:manager,client,
+  apiKey:"fake",memoryKey:"",fetcher,modelRequest});
+ assert.match(result.answer,/No pude verificar/);
+});
 test("memoria cifrada, expira y no se transfiere entre usuarios ni roles",async()=>{
  const bytes=crypto.getRandomValues(new Uint8Array(32));
  const key=btoa(String.fromCharCode(...bytes)).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");

@@ -99,7 +99,8 @@ function approvedPath(path,role,action){
   const code=path==="supabase/functions/instituva-ai-assistant"||
     path.startsWith("supabase/functions/instituva-ai-assistant/");
   const top=["README.md","CODEX_RULES.md","MUSEO_ADMIN_V4_MASTER_SPEC.md"].includes(path);
-  if(!(docs||top||(code&&ROLE_SENSITIVE.has(role))))throw Error("FORBIDDEN");
+  const curated=path==="docs/instituva-ai/knowledge"||path.startsWith("docs/instituva-ai/knowledge/");
+  if(!(ROLE_SENSITIVE.has(role)?(docs||top||code):curated))throw Error("FORBIDDEN");
   if(action==="read"&&!path.endsWith(".md")&&!code&&path!=="CODEX_RULES.md")throw Error("FORBIDDEN");
   if(action==="read"&&code&&!/\.(?:ts|md)$/.test(path))throw Error("FORBIDDEN");
   return pieces.map(encodeURIComponent).join("/");

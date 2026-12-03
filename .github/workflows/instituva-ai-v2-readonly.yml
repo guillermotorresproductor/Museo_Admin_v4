@@ -18,3 +18,8 @@ jobs:
           node-version: '22'
       - name: Tests de autorización, consulta y razonamiento con mocks
         run: node --test tests/instituva-ai-v2-core.test.mjs
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Comprobar tipos del entrypoint Edge
+        run: deno check supabase/functions/instituva-ai-v2/index.ts

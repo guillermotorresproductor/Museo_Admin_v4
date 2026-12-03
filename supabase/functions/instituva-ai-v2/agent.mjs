@@ -98,7 +98,8 @@ export async function answerQuestion({question,historyToken,actor,client,apiKey,
    if(typeof call.call_id!=="string"||typeof call.arguments!=="string")throw Error("MODEL_INCOMPLETE");
    const result=await dispatchTool(call,actor,client,fetcher);
    if(result.status==="ok"){
-    usedSource=true;
+    // Directory listings locate material, but are not evidence for factual answers.
+    if(!Array.isArray(result.paths))usedSource=true;
     if(Array.isArray(result.results))for(const item of result.results)if(item.source)sources.add(item.source);
     if(result.source)sources.add(result.source);
    }
@@ -108,12 +109,11 @@ export async function answerQuestion({question,historyToken,actor,client,apiKey,
   }
  }
  let answer=extractText(modelResult).slice(0,1200);
- if(!usedSource)answer=permissionDenied?
-  "No tienes autorización para consultar esa información.":
-  "No pude verificar la consulta con fuentes institucionales autorizadas.";
+ if(permissionDenied)answer="No tienes autorización para consultar toda la información solicitada.";
+ else if(!usedSource)answer="No pude verificar la consulta con fuentes institucionales autorizadas.";
  if(!answer)answer="La evidencia consultada no permite responder con certeza.";
  const token=await sealMemory([...history,{q:question.trim(),a:answer}],memoryKey,actor);
- return {answer,sources:[...sources],read_only:true,actions_executed:false,
+ return {answer,sources:permissionDenied?[]:[...sources],read_only:true,actions_executed:false,
   conversation_context:token?{verified_history_token:token}:null,
   evidence:{research_tools_used:executed,sources_verified:usedSource}};
 }
