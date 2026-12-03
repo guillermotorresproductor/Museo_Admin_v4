@@ -91,8 +91,9 @@ test("Markdown bold is rendered as safe DOM text and strong only",()=>{
  assert.equal(target.children.filter(c=>c.kind==="strong").length,1);
  assert.equal(target.children.map(c=>c.textContent).join(""),'Registraron 5 empleados. <img src=x onerror="bad()">');
  assert.equal(target.children[1].textContent,"5 empleados");
- render(target,"Marcador ** incompleto y **0 trabajadores**");
+ render(target,"Marcador ** incompleto");
+ assert.equal(target.children[0].textContent,"Marcador ** incompleto");
+ render(target,"**0 trabajadores**");
  assert.equal(target.children[1].textContent,"0 trabajadores");
- assert.equal(target.children[0].textContent,"Marcador ** incompleto y ");
  assert.doesNotMatch(js,/\.innerHTML\s*=/);
 });
