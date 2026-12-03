@@ -4,6 +4,8 @@ on:
     paths:
       - 'supabase/functions/instituva-ai-v2/**'
       - 'tests/instituva-ai-v2-core.test.mjs'
+      - 'supabase/migrations/20261203_instituva_ai_reader_internal_tenant_field.sql'
+      - 'tests/instituva-ai-v2-db-readonly.test.mjs'
       - '.github/workflows/instituva-ai-v2-readonly.yml'
   workflow_dispatch:
 jobs:
@@ -17,7 +19,7 @@ jobs:
         with:
           node-version: '22'
       - name: Tests de autorización, consulta y razonamiento con mocks
-        run: node --test tests/instituva-ai-v2-core.test.mjs
+        run: node --test tests/instituva-ai-v2-core.test.mjs tests/instituva-ai-v2-db-readonly.test.mjs
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
