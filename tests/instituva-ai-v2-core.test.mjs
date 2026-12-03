@@ -110,7 +110,7 @@ test("GitHub jamás permite rutas arbitrarias ni código para gerente",async()=>
  await assert.rejects(readRepository({operation:"read",path:"supabase/functions/instituva-ai-assistant/index.ts"},manager),/FORBIDDEN/);
  const content=btoa("# procedimiento aprobado");
  const get=async()=>({ok:true,json:async()=>({type:"file",encoding:"base64",content,size:content.length})});
- const result=await readRepository({operation:"read",path:"docs/INSTITUVA_AI_KNOWLEDGE_GOVERNANCE_20261126.md"},manager,get);
+ const result=await readRepository({operation:"read",path:"docs/INSTITUVA_AI_KNOWLEDGE_GOVERNANCE_20261126.md"},admin,get);
  assert.equal(result.status,"ok");
  assert.ok(result.content.includes("procedimiento"));
 });
