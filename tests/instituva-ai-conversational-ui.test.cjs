@@ -97,3 +97,26 @@ test("Markdown bold is rendered as safe DOM text and strong only",()=>{
  assert.equal(target.children[1].textContent,"0 trabajadores");
  assert.doesNotMatch(js,/\.innerHTML\s*=/);
 });
+
+test("all assistant layouts show questions and answers only, not provenance or evidence",()=>{
+ assert.doesNotMatch(html,/(?:data-ai-evidence|data-ai-sources(?:-details)?|Fuentes documentales consultadas)/);
+ assert.doesNotMatch(js,/(?:sourceDetails|appendSource|evidence\.textContent|sources\.replaceChildren)/);
+ assert.match(js,/body\.read_only!==true \|\| body\.actions_executed!==false/);
+ assert.match(js,/!Array\.isArray\(body\.sources\)/); // Keep backend integrity validation.
+ assert.match(js,/const currentResult=result\.hidden\?null:\{\s*answer:stripVisibleProvenance/);
+ assert.match(js,/version:2,user:mountedUserId/);
+ assert.match(js,/!\[1,2\]\.includes\(stored\.version\)/); // Restore source-era chats safely.
+ assert.match(js,/appendMessage\("assistant",stripVisibleProvenance\(answer\.textContent\)\)/);
+ assert.match(js,/status\.textContent="Preparando respuesta\.\.\."/);
+});
+test("historical source blocks are removed while answers remain intact",()=>{
+ const vm=require("node:vm");
+ const match=js.match(/const stripVisibleProvenance=\(raw\)=>[\s\S]*?\.trim\(\);/);
+ assert.ok(match,"source-free response formatter exists");
+ const source=match[0].replace(/^const stripVisibleProvenance=/,"").replace(/;$/,"");
+ const cleaner=vm.runInNewContext("("+source+")");
+ assert.equal(cleaner("Hay 3 piezas.\n\nFuentes consultadas:\nsupabase:collection_items\ngithub:foo"),"Hay 3 piezas.");
+ assert.equal(cleaner("Arian entró a las 8:17 a. m.\n\nFuente: asistencia de Arian; fecha 2026-12-03."),"Arian entró a las 8:17 a. m.");
+ assert.equal(cleaner("El museo ofrece experiencias culturales. Fuente: https://guaynabocity.gov.pr/pronto-museo-musica/"),"El museo ofrece experiencias culturales.");
+ assert.equal(cleaner("La respuesta tiene **5 turnos**."),"La respuesta tiene **5 turnos**.");
+});
