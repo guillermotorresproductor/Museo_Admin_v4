@@ -81,29 +81,11 @@ BEGIN
    SELECT a.occurred_at,a.requested_event,a.result,a.presence_evidence,
      s.latitude AS center_lat,s.longitude AS center_lon,
      s.geofence_radius_meters AS radius_m,
-     CASE WHEN a.presence_evidence::jsonb->>'latitude' ~ '^-?[0-9]+(\\.[0-9]+)?
- ) AS a;
- IF jsonb_array_length(v_events)>50
- THEN RAISE EXCEPTION 'INCOMPLETE_QUERY' USING errcode='22023'; END IF;
- RETURN jsonb_build_object('events',v_events);
-END
-$fn$;
+     CASE WHEN (a.presence_evidence::jsonb->>'latitude') ~ '^-?[0-9]+([.][0-9]+)?$'
        THEN (a.presence_evidence::jsonb->>'latitude')::double precision ELSE NULL END AS gps_lat,
-     CASE WHEN a.presence_evidence::jsonb->>'longitude' ~ '^-?[0-9]+(\\.[0-9]+)?
- ) AS a;
- IF jsonb_array_length(v_events)>50
- THEN RAISE EXCEPTION 'INCOMPLETE_QUERY' USING errcode='22023'; END IF;
- RETURN jsonb_build_object('events',v_events);
-END
-$fn$;
+     CASE WHEN (a.presence_evidence::jsonb->>'longitude') ~ '^-?[0-9]+([.][0-9]+)?$'
        THEN (a.presence_evidence::jsonb->>'longitude')::double precision ELSE NULL END AS gps_lon,
-     CASE WHEN a.presence_evidence::jsonb->>'accuracy_meters' ~ '^[0-9]+(\\.[0-9]+)?
- ) AS a;
- IF jsonb_array_length(v_events)>50
- THEN RAISE EXCEPTION 'INCOMPLETE_QUERY' USING errcode='22023'; END IF;
- RETURN jsonb_build_object('events',v_events);
-END
-$fn$;
+     CASE WHEN (a.presence_evidence::jsonb->>'accuracy_meters') ~ '^[0-9]+([.][0-9]+)?$'
        THEN (a.presence_evidence::jsonb->>'accuracy_meters')::double precision ELSE NULL END AS gps_accuracy
    FROM public.attendance_attempts a
    LEFT JOIN public.attendance_settings s ON s.museum_id=a.museum_id
