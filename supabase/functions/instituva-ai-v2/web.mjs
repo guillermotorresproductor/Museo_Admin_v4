@@ -25,7 +25,7 @@ const PUBLIC_TOPICS=Object.freeze({
  instituva_publico:"INSTITUVA plataforma administración museos",
  normativa_cultural:"Instituto de Cultura Puertorriqueña normativa museos Puerto Rico"
 });
-const PUBLIC_TERMS=/\\b(?:informaci[oó]n|p[uú]blica|historia|fundaci[oó]n|horarios?|visitantes?|visitas?|boletos?|entradas?|exposiciones?|exhibiciones?|exhibici[oó]n|actividades?|eventos?|programaci[oó]n|noticias?|reglamentos?|normativas?|patrimonio|museograf[ií]a|direcci[oó]n|ubicaci[oó]n|contacto|membres[ií]as?|educaci[oó]n|servicios?|cultura|acceso|p[uú]blico|oficial)\\b/gi;
+const PUBLIC_TERMS=/\b(?:informaci[oó]n|p[uú]blica|historia|fundaci[oó]n|horarios?|visitantes?|visitas?|boletos?|entradas?|exposiciones?|exhibiciones?|exhibici[oó]n|actividades?|eventos?|programaci[oó]n|noticias?|reglamentos?|normativas?|patrimonio|museograf[ií]a|direcci[oó]n|ubicaci[oó]n|contacto|membres[ií]as?|educaci[oó]n|servicios?|cultura|acceso|p[uú]blico|oficial)\b/gi;
 export function safePublicQuery(topic,query){
  validatePublicSearch({topic,query});
  const terms=[...new Set((query.match(PUBLIC_TERMS)||[]).map(s=>s.toLocaleLowerCase("es")))].slice(0,5);
