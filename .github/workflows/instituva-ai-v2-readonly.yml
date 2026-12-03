@@ -30,6 +30,8 @@ jobs:
         run: deno check supabase/functions/instituva-ai-v2/index.ts
       - name: Verificar staging v2 con JWT obligatorio y conocimiento accesible
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           endpoint="https://lonpdmxdvbxuagqxztig.supabase.co/functions/v1/instituva-ai-v2"
@@ -39,5 +41,5 @@ jobs:
           denied=$(curl --silent --show-error --max-time 20 -o /dev/null -w "%{http_code}" -X POST -H "Authorization: Bearer bogus.jwt.token" -H "Content-Type: application/json" --data "$body" "$endpoint")
           test "$denied" = "401"
           knowledge="https://api.github.com/repos/guillermotorresproductor/Museo_Admin_v4/contents/docs/instituva-ai/knowledge/VOLUMEN_1_FUNDAMENTOS_Y_PERSONAL.md?ref=feat%2Finstituva-ai-agent-v2-readonly-20261203"
-          kb_code=$(curl --silent --show-error --max-time 20 -o /dev/null -w "%{http_code}" "$knowledge")
+          kb_code=$(curl --silent --show-error --max-time 20 -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$knowledge")
           test "$kb_code" = "200"
