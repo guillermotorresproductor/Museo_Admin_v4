@@ -75,6 +75,7 @@ function bindInstituvaAi() {
     .replace(/\n\s*Fuentes?(?: documentales)?(?: consultadas| verificadas)?\s*:[\s\S]*$/i,"")
     .replace(/(?:^|\n)\s*(?:Fuentes?|Referencias?)\s*:\s*(?:https?:\/\/|supabase:|github:|web:)[^\n]*/gim,"")
     .replace(/\s+Fuentes?\s*:\s*https?:\/\/[^\s]+/gi,"")
+    .replace(/(?:^|\n)\s*Fuente:\s*(?:asistencia\b|https?:\/\/|supabase:|github:|web:)[^\n]*/gim,"")
     .trim();
   const appendMessage=(role,message)=>{
     const article=document.createElement("article");
