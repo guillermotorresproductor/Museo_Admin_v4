@@ -59,6 +59,8 @@ WHERE to_regclass(format('public.%I',v.table_name)) IS NOT NULL
 ON CONFLICT(table_name) DO UPDATE
  SET allowed_columns=excluded.allowed_columns, permission_code=excluded.permission_code,
      module_code=excluded.module_code,sensitive=excluded.sensitive;
+-- Required solely to verify the active employee's linked profile inside the RPC.
+GRANT SELECT (profile_id) ON public.employees TO instituva_ai_reader;
 -- Grant only whitelisted columns of existing resources; never table-wide privileges.
 GRANT SELECT (id,museum_id,status) ON public.profiles TO instituva_ai_reader;
 DO $policy$
