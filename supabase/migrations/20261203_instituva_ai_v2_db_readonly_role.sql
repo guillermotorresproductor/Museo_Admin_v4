@@ -1,6 +1,6 @@
 -- INSTITUVA AI v2: exclusive NOLOGIN database principal, SELECT-only columns,
 -- with museum-scoped RLS and independent authenticated read RPC.
--- Deploy only to dedicated staging; NOT production.
+-- Compatible with staging and production; grants only on tables that actually exist.
 DO $do$ BEGIN
  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='instituva_ai_reader') THEN
    CREATE ROLE instituva_ai_reader NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
@@ -21,7 +21,8 @@ CREATE TABLE IF NOT EXISTS instituva_ai_internal.resources(
 REVOKE ALL ON instituva_ai_internal.resources FROM PUBLIC,anon,authenticated;
 GRANT SELECT ON instituva_ai_internal.resources TO instituva_ai_reader;
 INSERT INTO instituva_ai_internal.resources(table_name,allowed_columns,permission_code,module_code,sensitive)
-VALUES
+SELECT v.table_name,v.allowed_columns,v.permission_code,v.module_code,v.sensitive
+FROM (VALUES
 ('employees', ARRAY['id','first_name','last_name','department','position','status','access_profile','hire_date']::text[], 'employees.read.all', 'administration', true),
 ('attendance_events', ARRAY['id','employee_id','shift_id','event_type','occurred_at','classification','supersedes_event_id']::text[], 'attendance.history.read', 'administration', true),
 ('attendance_attempts', ARRAY['id','employee_id','shift_id','requested_event','occurred_at','result','reason_code']::text[], 'attendance.history.read', 'administration', true),
@@ -53,75 +54,36 @@ VALUES
 ('institutional_announcements', ARRAY['id','title','status','published_at','created_at']::text[], 'modules.announcements.read', 'announcements', false),
 ('employee_notifications', ARRAY['id','title','category','read_at','created_at']::text[], 'notifications.read.self', NULL, true),
 ('app_records', ARRAY['id','module','record_key','created_at','updated_at']::text[], 'modules.documents.read', 'documents', true)
+) AS v(table_name,allowed_columns,permission_code,module_code,sensitive)
+WHERE to_regclass(format('public.%I',v.table_name)) IS NOT NULL
 ON CONFLICT(table_name) DO UPDATE
  SET allowed_columns=excluded.allowed_columns, permission_code=excluded.permission_code,
      module_code=excluded.module_code,sensitive=excluded.sensitive;
--- Authenticate with minimal identity fields; do not grant email, medical, contact or secrets.
+-- Grant only whitelisted columns of existing resources; never table-wide privileges.
 GRANT SELECT (id,museum_id,status) ON public.profiles TO instituva_ai_reader;
-CREATE POLICY instituva_ai_reader_museum_select ON public.profiles FOR SELECT TO instituva_ai_reader
- USING (museum_id=public.current_user_museum_id());
-GRANT SELECT ("id","museum_id","first_name","last_name","department","position","status","access_profile","hire_date","profile_id") ON public."employees" TO instituva_ai_reader;
-CREATE POLICY instituva_ai_reader_museum_select ON public."employees" FOR SELECT TO instituva_ai_reader USING (museum_id=public.current_user_museum_id());
-GRANT SELECT ("id","museum_id","employee_id","shift_id","event_type","occurred_at","classification","supersedes_event_id") ON public."attendance_events" TO instituva_ai_reader;
-CREATE POLICY instituva_ai_reader_museum_select ON public."attendance_events" FOR SELECT TO instituva_ai_reader USING (museum_id=public.current_user_museum_id());
-GRANT SELECT ("id","museum_id","employee_id","shift_id","requested_event","occurred_at","result","reason_code") ON public."attendance_attempts" TO instituva_ai_reader;
-CREATE POLICY instituva_ai_reader_museum_select ON public."attendance_attempts" FOR SELECT TO instituva_ai_reader USING (museum_id=public.current_user_museum_id());
-GRANT SELECT ("id","museum_id","employee_id","shift_id","requested_event_type","requested_occurred_at","status","requested_at","decided_at") ON public."attendance_correction_requests" TO instituva_ai_reader;
-CREATE POLICY instituva_ai_reader_museum_select ON public."attendance_correction_requests" FOR SELECT TO instituva_ai_reader USING (museum_id=public.current_user_museum_id());
-GRANT SELECT ("id","museum_id","employee_id","shift_id","event_id","scope","action","acted_at") ON public."attendance_exclusions" TO instituva_ai_reader;
-CREATE POLICY instituva_ai_reader_museum_select ON public."attendance_exclusions" FOR SELECT TO instituva_ai_reader USING (museum_id=public.current_user_museum_id());
-GRANT SELECT ("id","museum_id","employee_id","shift_id","alert_date","alert_type","detected_at","status","resolved_at","resolution_type") ON public."attendance_operational_alerts" TO instituva_ai_reader;
-CREATE POLICY instituva_ai_reader_museum_select ON public."attendance_operational_alerts" FOR SELECT TO instituva_ai_reader USING (museum_id=public.current_user_museum_id());
-GRANT SELECT ("id","museum_id","employee_id","shift_id","additional_minutes","status","approved_minutes","decided_at") ON public."attendance_overtime_reviews" TO instituva_ai_reader;
-CREATE POLICY instituva_ai_reader_museum_select ON public."attendance_overtime_reviews" FOR SELECT TO instituva_ai_reader USING (museum_id=public.current_user_museum_id());
-GRANT SELECT ("id","museum_id","employee_id","weekdays","starts_local","ends_local","effective_from","effective_until","shift_type","active") ON public."attendance_schedule_rules" TO instituva_ai_reader;
-CREATE POLICY instituva_ai_reader_museum_select ON public."attendance_schedule_rules" FOR SELECT TO instituva_ai_reader USING (museum_id=public.current_user_museum_id());
-GRANT SELECT ("id","museum_id","employee_id","exception_date","exception_type","shift_type") ON public."attendance_schedule_exceptions" TO instituva_ai_reader;
-CREATE POLICY instituva_ai_reader_museum_select ON public."attendance_schedule_exceptions" FOR SELECT TO instituva_ai_reader USING (museum_id=public.current_user_museum_id());
-GRANT SELECT ("id","museum_id","employee_id","shift_date","starts_at","ends_at","status","shift_type","expected_lunch_minutes") ON public."employee_shifts" TO instituva_ai_reader;
-CREATE POLICY instituva_ai_reader_museum_select ON public."employee_shifts" FOR SELECT TO instituva_ai_reader USING (museum_id=public.current_user_museum_id());
-GRANT SELECT ("id","museum_id","employee_id","clock_in","clock_out","excluded_at") ON public."employee_time_entries" TO instituva_ai_reader;
-CREATE POLICY instituva_ai_reader_museum_select ON public."employee_time_entries" FOR SELECT TO instituva_ai_reader USING (museum_id=public.current_user_museum_id());
-GRANT SELECT ("id","museum_id","employee_id","start_date","end_date","leave_type","status") ON public."employee_leave_requests" TO instituva_ai_reader;
-CREATE POLICY instituva_ai_reader_museum_select ON public."employee_leave_requests" FOR SELECT TO instituva_ai_reader USING (museum_id=public.current_user_museum_id());
-GRANT SELECT ("id","museum_id","employee_id","compensation_type","hourly_rate","salary_amount","effective_from") ON public."employee_compensation" TO instituva_ai_reader;
-CREATE POLICY instituva_ai_reader_museum_select ON public."employee_compensation" FOR SELECT TO instituva_ai_reader USING (museum_id=public.current_user_museum_id());
-GRANT SELECT ("id","museum_id","employee_id","budget_line_id","effective_from","effective_until") ON public."employee_budget_assignments" TO instituva_ai_reader;
-CREATE POLICY instituva_ai_reader_museum_select ON public."employee_budget_assignments" FOR SELECT TO instituva_ai_reader USING (museum_id=public.current_user_museum_id());
-GRANT SELECT ("id","museum_id","record_type","category","concept","month","year","amount") ON public."finance_records" TO instituva_ai_reader;
-CREATE POLICY instituva_ai_reader_museum_select ON public."finance_records" FOR SELECT TO instituva_ai_reader USING (museum_id=public.current_user_museum_id());
-GRANT SELECT ("id","museum_id","payment_type","status","check_date","payee_name","amount","invoice_reference") ON public."finance_checks" TO instituva_ai_reader;
-CREATE POLICY instituva_ai_reader_museum_select ON public."finance_checks" FOR SELECT TO instituva_ai_reader USING (museum_id=public.current_user_museum_id());
-GRANT SELECT ("id","museum_id","status","vendor_name","invoice_number","invoice_date","total","payment_method") ON public."finance_documents" TO instituva_ai_reader;
-CREATE POLICY instituva_ai_reader_museum_select ON public."finance_documents" FOR SELECT TO instituva_ai_reader USING (museum_id=public.current_user_museum_id());
-GRANT SELECT ("id","museum_id","occurred_on","amount","description","voided_at") ON public."finance_movements" TO instituva_ai_reader;
-CREATE POLICY instituva_ai_reader_museum_select ON public."finance_movements" FOR SELECT TO instituva_ai_reader USING (museum_id=public.current_user_museum_id());
-GRANT SELECT ("id","museum_id","record_type","category","name","counts_in_operating_balance") ON public."finance_budget_lines" TO instituva_ai_reader;
-CREATE POLICY instituva_ai_reader_museum_select ON public."finance_budget_lines" FOR SELECT TO instituva_ai_reader USING (museum_id=public.current_user_museum_id());
-GRANT SELECT ("id","museum_id","check_id","document_id","amount","released_at") ON public."finance_check_invoice_matches" TO instituva_ai_reader;
-CREATE POLICY instituva_ai_reader_museum_select ON public."finance_check_invoice_matches" FOR SELECT TO instituva_ai_reader USING (museum_id=public.current_user_museum_id());
-GRANT SELECT ("id","museum_id","asset_tag","name","category","quantity","condition","location","status","brand","model","record_type") ON public."inventory_items" TO instituva_ai_reader;
-CREATE POLICY instituva_ai_reader_museum_select ON public."inventory_items" FOR SELECT TO instituva_ai_reader USING (museum_id=public.current_user_museum_id());
-GRANT SELECT ("id","museum_id","accession_number","title","category","location","condition","status") ON public."collection_items" TO instituva_ai_reader;
-CREATE POLICY instituva_ai_reader_museum_select ON public."collection_items" FOR SELECT TO instituva_ai_reader USING (museum_id=public.current_user_museum_id());
-GRANT SELECT ("id","museum_id","item_id","occurred_at","action","reason") ON public."collection_history" TO instituva_ai_reader;
-CREATE POLICY instituva_ai_reader_museum_select ON public."collection_history" FOR SELECT TO instituva_ai_reader USING (museum_id=public.current_user_museum_id());
-GRANT SELECT ("id","museum_id","item_id","caption","created_at") ON public."collection_photos" TO instituva_ai_reader;
-CREATE POLICY instituva_ai_reader_museum_select ON public."collection_photos" FOR SELECT TO instituva_ai_reader USING (museum_id=public.current_user_museum_id());
-GRANT SELECT ("id","museum_id","title","calendar_type","event_date","start_time","end_time","status","location") ON public."calendar_events" TO instituva_ai_reader;
-CREATE POLICY instituva_ai_reader_museum_select ON public."calendar_events" FOR SELECT TO instituva_ai_reader USING (museum_id=public.current_user_museum_id());
-GRANT SELECT ("id","museum_id","area","task","task_date","status","record_type") ON public."maintenance_tasks" TO instituva_ai_reader;
-CREATE POLICY instituva_ai_reader_museum_select ON public."maintenance_tasks" FOR SELECT TO instituva_ai_reader USING (museum_id=public.current_user_museum_id());
-GRANT SELECT ("id","museum_id","employee_id","shift_date","starts_at","ends_at","area") ON public."usher_shifts" TO instituva_ai_reader;
-CREATE POLICY instituva_ai_reader_museum_select ON public."usher_shifts" FOR SELECT TO instituva_ai_reader USING (museum_id=public.current_user_museum_id());
-GRANT SELECT ("id","museum_id","shift_id","action","created_at") ON public."usher_shift_audit" TO instituva_ai_reader;
-CREATE POLICY instituva_ai_reader_museum_select ON public."usher_shift_audit" FOR SELECT TO instituva_ai_reader USING (museum_id=public.current_user_museum_id());
-GRANT SELECT ("id","museum_id","title","status","published_at","created_at") ON public."institutional_announcements" TO instituva_ai_reader;
-CREATE POLICY instituva_ai_reader_museum_select ON public."institutional_announcements" FOR SELECT TO instituva_ai_reader USING (museum_id=public.current_user_museum_id());
-GRANT SELECT ("id","museum_id","title","category","read_at","created_at") ON public."employee_notifications" TO instituva_ai_reader;
-CREATE POLICY instituva_ai_reader_museum_select ON public."employee_notifications" FOR SELECT TO instituva_ai_reader USING (museum_id=public.current_user_museum_id());
-GRANT SELECT ("id","museum_id","module","record_key","created_at","updated_at") ON public."app_records" TO instituva_ai_reader;
-CREATE POLICY instituva_ai_reader_museum_select ON public."app_records" FOR SELECT TO instituva_ai_reader USING (museum_id=public.current_user_museum_id());
+DO $policy$
+DECLARE v record; v_columns text;
+BEGIN
+ IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public' AND
+    tablename='profiles' AND policyname='instituva_ai_reader_museum_select') THEN
+   CREATE POLICY instituva_ai_reader_museum_select ON public.profiles
+     FOR SELECT TO instituva_ai_reader USING (museum_id=public.current_user_museum_id());
+ END IF;
+ FOR v IN SELECT * FROM instituva_ai_internal.resources LOOP
+   SELECT string_agg(format('%I',x),',') INTO v_columns
+     FROM (SELECT DISTINCT x FROM unnest(array_prepend('museum_id',
+       array_prepend('id',v.allowed_columns))) AS x) cols;
+   EXECUTE format('GRANT SELECT (%s) ON public.%I TO instituva_ai_reader',
+     v_columns,v.table_name);
+   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public' AND
+     tablename=v.table_name AND policyname='instituva_ai_reader_museum_select') THEN
+     EXECUTE format('CREATE POLICY instituva_ai_reader_museum_select ON public.%I
+         FOR SELECT TO instituva_ai_reader
+         USING (museum_id=public.current_user_museum_id())',v.table_name);
+   END IF;
+ END LOOP;
+END
+$policy$;
 GRANT EXECUTE ON FUNCTION public.current_user_museum_id() TO instituva_ai_reader;
 GRANT EXECUTE ON FUNCTION public.has_permission(text) TO instituva_ai_reader;
 GRANT EXECUTE ON FUNCTION public.module_profile_allows(text) TO instituva_ai_reader;
@@ -197,6 +159,10 @@ BEGIN
       CASE v_op WHEN 'eq' THEN '=' WHEN 'gt' THEN '>' WHEN 'gte' THEN '>='
                 WHEN 'lt' THEN '<' WHEN 'lte' THEN '<=' ELSE 'ILIKE' END,v_val);
   END LOOP;
+  -- 'notifications.read.self' must never expose colleagues' notifications.
+  IF v_table='employee_notifications' THEN
+    v_where:=v_where || format(' AND recipient_user_id=%L',v_actor);
+  END IF;
   IF v_operation='count' THEN
     v_stmt:=format('SELECT count(*) FROM public.%I WHERE museum_id=$1%s',v_table,v_where);
     EXECUTE v_stmt USING v_museum INTO v_count;
