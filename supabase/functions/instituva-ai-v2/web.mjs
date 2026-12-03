@@ -8,7 +8,7 @@ const INSTITUTIONAL=/\b(?:instituva|museo|m[uú]sica|guaynabo|patrimonio|museogr
 const PRIVATE=/@|https?:|\b(?:empleados?|ponches?|n[oó]mina|salarios?|cuentas? bancarias?|expedientes?|pacientes?|contraseñas?|facturas?|supabase|correos? privados?)\b/i;
 export function offTopic(question){
  const q=String(question||"").normalize("NFC");
- return /\b(?:restaurantes?|farmacias?|supermercados?|hoteles?|gasolineras?|comercios? cercanos?|loter[ií]a|powerball|clima|temperatura exterior|precio del oro|criptomonedas?)\b/i.test(q);
+ return /\b(?:restaurantes?|farmacias?|supermercados?|hotel(?:es)?|gasolineras?|cafeter[ií]as?|comercios? cercanos?|loter[ií]a|powerball|clima|temperatura exterior|precio del oro|criptomonedas?)\b/i.test(q);
 }
 export function validatePublicSearch({topic,query}){
  if(!["museo_publico","instituva_publico","normativa_cultural"].includes(topic)
