@@ -196,3 +196,20 @@ test("sin fuente válida no inventa respuesta",async()=>{
   apiKey:"fake",memoryKey:"",modelRequest});
  assert.match(result.answer,/No pude verificar/);
 });
+
+
+test("el banco documental recupera una sección completa, sin exponer datos vivos",async()=>{
+ const {readKnowledge}=await import("../supabase/functions/instituva-ai-v2/gateway.mjs");
+ const mock="# Volumen 1\n\n# 0. CÓMO INTERPRETAR\nNo son datos reales.\n\n# 1. VISIÓN\nOtra sección.";
+ const encoded=btoa(unescape(encodeURIComponent(mock)));
+ let urlCalled="";
+ const fetcher=async url=>{urlCalled=url;return {ok:true,json:async()=>({
+  type:"file",size:mock.length,encoding:"base64",content:encoded
+ })};};
+ const result=await readKnowledge({section:0},manager,fetcher);
+ assert.equal(result.status,"ok");
+ assert.match(result.content,/No son datos reales/);
+ assert.doesNotMatch(result.content,/Otra sección/);
+ assert.ok(urlCalled.includes("VOLUMEN_1_FUNDAMENTOS_Y_PERSONAL.md"));
+ assert.ok(urlCalled.includes("ref=feat"));
+});

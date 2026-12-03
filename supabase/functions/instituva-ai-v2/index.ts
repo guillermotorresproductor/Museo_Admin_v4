@@ -54,7 +54,17 @@ Deno.serve(async(req:Request)=>{
    apiKey:Deno.env.get("OPENAI_API_KEY")||"",
    memoryKey:Deno.env.get("INSTITUVA_AI_MEMORY_KEY")||""
   });
-  return json(answer);
+  // Legacy chatbox staging contract: the already-published UI requires these fields.
+  // This adapter changes no records or UI and never claims an operational action.
+  const rawMode=(payload as {mode?:unknown}).mode;
+  const supported=new Set(["product","attendance","finance","collections","inventory",
+    "assets","schedules","notifications","payroll","staff"]);
+  const responseMode=typeof rawMode==="string"&&supported.has(rawMode)?rawMode:"product";
+  const evidence=Object.freeze({...answer.evidence,agent_v2:true,
+    ...(responseMode==="attendance"?{domain:"attendance"}:{})});
+  return json({...answer,mode:responseMode,diagnostic_contract:"read_only_v1",
+    evidence});
+
  }catch(e){
   const [status,message]=errorStatus(e);
   console.error(JSON.stringify({instituva_ai_v2_status:status})); // No PII or prompts.
