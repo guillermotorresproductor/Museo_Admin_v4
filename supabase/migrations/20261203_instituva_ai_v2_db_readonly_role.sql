@@ -133,7 +133,7 @@ RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=''
 AS $fn$
 DECLARE
-  v_actor uuid := auth.uid();
+  v_actor uuid := nullif(current_setting('request.jwt.claim.sub',true),'')::uuid;
   v_museum uuid;
   v_role text;
   v_resource record;
