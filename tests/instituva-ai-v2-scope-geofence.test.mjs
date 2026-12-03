@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {offTopic,OUT_OF_SCOPE,validatePublicSearch,validUrl,publicWebSearch,PUBLIC_DOMAINS} from "../supabase/functions/instituva-ai-v2/web.mjs";
 import {readGeofence} from "../supabase/functions/instituva-ai-v2/geofence.mjs";
-import {answerQuestion,AGENT_TOOLS} from "../supabase/functions/instituva-ai-v2/agent.mjs";
+import {answerQuestion,AGENT_TOOLS,needsPublicWeb} from "../supabase/functions/instituva-ai-v2/agent.mjs";
 const actor={userId:"22222222-2222-4222-8222-222222222222",museumId:"11111111-1111-4111-8111-111111111111",role:"director_ejecutivo"};
 const employee="33333333-3333-4333-8333-333333333333";
 test("external personal places are out of scope even when they mention the museum",async()=>{
@@ -88,4 +88,60 @@ test("model may chain identity and geofence verdict without modifying records",a
  assert.ok(!records.some(x=>/insert|update|delete/i.test(x)));
  assert.ok(AGENT_TOOLS.some(x=>x.name==="consultar_ubicacion_ponche"));
  assert.ok(AGENT_TOOLS.some(x=>x.name==="investigar_web_institucional"));
+});
+
+test("explicit public-web research MUST call restricted web tool, not GitHub alone",async()=>{
+ assert.equal(needsPublicWeb("¿Qué información pública existe sobre el Museo de la Música de Puerto Rico?"),true);
+ assert.equal(needsPublicWeb("¿A qué hora ponchó Arian?"),false);
+ let outer=0,webCalls=0;
+ const modelRequest=async (_url,opt)=>{
+  const body=JSON.parse(opt.body);
+  outer++;
+  if(outer===1){
+   assert.deepEqual(body.tool_choice,{type:"function",name:"investigar_web_institucional"});
+   return {ok:true,json:async()=>({status:"completed",output:[{
+    type:"function_call",name:"investigar_web_institucional",call_id:"external1",
+    arguments:JSON.stringify({topic:"museo_publico",query:"Museo de la Música de Puerto Rico información pública"})
+   }]})};
+  }
+  assert.equal(outer,2);
+  assert.ok(body.input.some(item=>item.type==="function_call_output"&&item.output.includes("web:institutional_public_only")));
+  return {ok:true,json:async()=>({status:"completed",output:[{
+   type:"message",content:[{type:"output_text",text:"El museo dispone de información pública institucional."}]
+  }]})};
+ };
+ const webRequest=async (_url,opt)=>{
+  webCalls++;
+  const body=JSON.parse(opt.body);
+  assert.deepEqual(body.tools[0].filters.allowed_domains,[...PUBLIC_DOMAINS]);
+  return {ok:true,json:async()=>({status:"completed",output:[
+   {type:"web_search_call",action:{sources:[{url:"https://museodelamusicadepr.com/"}]}},
+   {type:"message",content:[{type:"output_text",text:"Sitio web del Museo de la Música."}]}
+  ]})};
+ };
+ const answer=await answerQuestion({question:"¿Qué información pública existe sobre el Museo de la Música de Puerto Rico?",
+  actor,client:{},apiKey:"fake",memoryKey:"",modelRequest,webRequest});
+ assert.equal(answer.answer,"El museo dispone de información pública institucional.");
+ assert.equal(outer,2);
+ assert.equal(webCalls,1);
+ assert.ok(answer.sources.includes("web:institutional_public_only"));
+});
+test("web questions cannot cite GitHub as a substitute when approved web search fails",async()=>{
+ let outer=0;
+ const modelRequest=async (_url,opt)=>{
+  const body=JSON.parse(opt.body);outer++;
+  if(outer===1)return {ok:true,json:async()=>({status:"completed",output:[{
+   type:"function_call",name:"investigar_web_institucional",call_id:"w1",
+   arguments:JSON.stringify({topic:"museo_publico",query:"Museo de la Música de Puerto Rico información pública"})
+  }]})};
+  return {ok:true,json:async()=>({status:"completed",output:[{
+   type:"message",content:[{type:"output_text",text:"Hay entradas públicas en la web."}]
+  }]})};
+ };
+ const answer=await answerQuestion({question:"¿Qué información pública existe sobre el Museo de la Música de Puerto Rico?",
+  actor,client:{},apiKey:"fake",memoryKey:"",modelRequest,
+  webRequest:async()=>({ok:false,body:{cancel:async()=>{}}})});
+ assert.match(answer.answer,/No pude verificar información pública/);
+ assert.ok(outer>=2);
+ assert.equal(answer.sources.length,0);
 });
