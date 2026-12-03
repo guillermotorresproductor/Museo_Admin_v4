@@ -56,6 +56,22 @@ function bindInstituvaAi() {
   // Conversation state is display-only, kept solely in this page's DOM.
   // Do not persist it or include previous turns in API requests.
   const scrollChat=()=>{thread.scrollTop=thread.scrollHeight;};
+  // Render only **bold** from the model. Never parse HTML or inject markup.
+  // All other characters remain literal text nodes, including angle brackets.
+  const renderInlineBold=(target,raw)=>{
+    const value=String(raw).slice(0,14000);
+    const pattern=/\*\*([^\r\n*]+)\*\*/g;
+    target.replaceChildren();
+    let last=0;
+    for(const match of value.matchAll(pattern)){
+      target.appendChild(document.createTextNode(value.slice(last,match.index)));
+      const strong=document.createElement("strong");
+      strong.textContent=match[1];
+      target.appendChild(strong);
+      last=match.index+match[0].length;
+    }
+    target.appendChild(document.createTextNode(value.slice(last)));
+  };
   const appendMessage=(role,message)=>{
     const article=document.createElement("article");
     article.className="ai-chat-message ai-chat-message--"+(role==="user"?"user":"assistant");
@@ -64,7 +80,8 @@ function bindInstituvaAi() {
     heading.textContent=role==="user"?"Tú":"Asistencia";
     const text=document.createElement("p");
     text.className="ai-chat-body";
-    text.textContent=(role==="assistant"?historyAnswer(message):String(message)).slice(0,14000);
+    if(role==="assistant")renderInlineBold(text,role==="assistant"?historyAnswer(message):String(message));
+    else text.textContent=String(message).slice(0,14000);
     article.appendChild(heading);
     article.appendChild(text);
     history.appendChild(article);
@@ -118,8 +135,10 @@ function bindInstituvaAi() {
     const chunks=String(raw).split("\n\n");
     if(chunks.length!==6 ||
       !chunks[0].startsWith("INSTITUVA — DIAGNÓSTICO PRELIMINAR\n") ||
-      !headings.every((heading,index)=>chunks[index+1].startsWith(heading+"\n")))
+      !headings.every((heading,index)=>chunks[index+1].startsWith(heading+"\n"))){
+      renderInlineBold(answer,raw);
       return;
+    }
     const labels=["","Posibles causas","Qué comprobar","Qué puedes hacer","Lo que falta confirmar"];
     for(let index=0;index<headings.length;index++){
       const content=chunks[index+1].slice(headings[index].length+1).trim();
@@ -136,13 +155,13 @@ function bindInstituvaAi() {
         const list=document.createElement("ol");
         for(const line of lines){
           const item=document.createElement("li");
-          item.textContent=line.replace(/^\d+\.\s+/,"");
+          renderInlineBold(item,line.replace(/^\d+\.\s+/,""));
           list.appendChild(item);
         }
         section.appendChild(list);
       }else{
         const paragraph=document.createElement("p");
-        paragraph.textContent=lines.join("\n");
+        renderInlineBold(paragraph,lines.join("\n"));
         section.appendChild(paragraph);
       }
       formattedAnswer.appendChild(section);
@@ -230,6 +249,7 @@ function bindInstituvaAi() {
   const resetConversation=()=>{
     history.replaceChildren(welcome);
     conversationContext=null;
+    aiV2Token=null;
     result.hidden=true;
     answer.textContent="";
     answer.hidden=false;
@@ -257,6 +277,7 @@ function bindInstituvaAi() {
       updateMode(true);
     }
   });
+  let aiV2Token=null; // Memory-only encrypted context; never persisted.
   let busy=false;
   let accessRevoked=false;
   const canDiagnose=hasPermission("attendance.history.read") && hasPermission("finance.read");
@@ -550,6 +571,9 @@ function bindInstituvaAi() {
       if(accessRevoked)return;
       const request={mode:queryMode,question};
       if(conversationContext)request.conversation_context=conversationContext;
+      if(["mmdpr.org","www.mmdpr.org","feat-instituva-ai-agent-v2-r.instituva-app.pages.dev"].includes(window.location.hostname) && aiV2Token)
+        request.conversation_context={...(request.conversation_context||{}),
+          verified_history_token:aiV2Token};
       if (queryMode==="attendance" || queryMode==="auto") {
         if(employee_name)request.employee_name=employee_name;
         if(day)request.day=day;
@@ -557,7 +581,7 @@ function bindInstituvaAi() {
       }
       if (queryMode==="finance") request.year=fiscalYear;
       if (queryMode==="schedules") request.start_day=start_day;
-      const res=await fetch(`${supabaseUrl}/functions/v1/instituva-ai-assistant`,{
+      const res=await fetch(`${supabaseUrl}/functions/v1/${["mmdpr.org","www.mmdpr.org","feat-instituva-ai-agent-v2-r.instituva-app.pages.dev"].includes(window.location.hostname)?"instituva-ai-v2":"instituva-ai-assistant"}`,{
         method:"POST",headers,body:JSON.stringify(request),cache:"no-store"
       });
       const body=await res.json().catch(()=>({}));
@@ -580,10 +604,15 @@ function bindInstituvaAi() {
           !Array.isArray(body.sources))
         throw Error("Respuesta del servicio no válida.");
       conversationContext=validatedContext(body.conversation_context);
+      if(["mmdpr.org","www.mmdpr.org","feat-instituva-ai-agent-v2-r.instituva-app.pages.dev"].includes(window.location.hostname))
+        aiV2Token=typeof body.conversation_context?.verified_history_token==="string"
+          ?body.conversation_context.verified_history_token:null;
       const displayAnswer=presentationAnswer(body.answer);
       answer.textContent=displayAnswer;
       renderFormattedAnswer(displayAnswer);
-      if (body.mode==="payroll") {
+      if (body.evidence?.agent_v2===true) {
+        evidence.textContent="";
+      } else if (body.mode==="payroll") {
         // Server-provided comparison is already fully scoped and self-contained.
         evidence.textContent="";
       } else if (body.mode==="attendance" && body.evidence?.domain==="attendance") {

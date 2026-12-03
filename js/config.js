@@ -30,7 +30,8 @@ const isLoginEntryPage = currentPathPage === "login.html" || currentPathPage ===
 const museoHostEnvironments = Object.freeze({
   "mmdpr.org": "production",
   "www.mmdpr.org": "production",
-  "demo.instituva.com": "staging"
+  "demo.instituva.com": "staging",
+  "feat-instituva-ai-agent-v2-r.instituva-app.pages.dev": "staging"
 });
 
 function lockedMuseoEnvironment(host = window.location.hostname) {

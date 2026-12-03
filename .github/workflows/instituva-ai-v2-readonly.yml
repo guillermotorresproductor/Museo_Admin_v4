@@ -1,0 +1,38 @@
+name: INSTITUVA AI v2 read-only core
+on:
+  pull_request:
+    paths:
+      - 'supabase/functions/instituva-ai-v2/**'
+      - 'tests/instituva-ai-v2-core.test.mjs'
+      - '.github/workflows/instituva-ai-v2-readonly.yml'
+  workflow_dispatch:
+jobs:
+  isolated_tests:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Tests de autorización, consulta y razonamiento con mocks
+        run: node --test tests/instituva-ai-v2-core.test.mjs
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Comprobar tipos del entrypoint Edge
+        run: deno check supabase/functions/instituva-ai-v2/index.ts
+      - name: Verificar staging v2 con JWT obligatorio y conocimiento accesible
+        shell: bash
+        run: |
+          set -euo pipefail
+          endpoint="https://lonpdmxdvbxuagqxztig.supabase.co/functions/v1/instituva-ai-v2"
+          body='{"question":"¿Qué es INSTITUVA AI?","mode":"auto"}'
+          unauthorized=$(curl --silent --show-error --max-time 20 -o /dev/null -w "%{http_code}" -X POST -H "Content-Type: application/json" --data "$body" "$endpoint")
+          test "$unauthorized" = "401"
+          denied=$(curl --silent --show-error --max-time 20 -o /dev/null -w "%{http_code}" -X POST -H "Authorization: Bearer bogus.jwt.token" -H "Content-Type: application/json" --data "$body" "$endpoint")
+          test "$denied" = "401"
+          knowledge="https://api.github.com/repos/guillermotorresproductor/Museo_Admin_v4/contents/docs/instituva-ai/knowledge/VOLUMEN_1_FUNDAMENTOS_Y_PERSONAL.md?ref=feat%2Finstituva-ai-agent-v2-readonly-20261203"
+          kb_code=$(curl --silent --show-error --max-time 20 -o /dev/null -w "%{http_code}" "$knowledge")
+          test "$kb_code" = "200"

@@ -29,7 +29,7 @@ test("selected name ambiguity and backend authorizations are retained",()=>{
  assert.match(js,/request\.employee_id=selectedId/);
  assert.match(js,/body\.diagnostic_contract!=="read_only_v1"/);
  assert.match(js,/body\.read_only!==true \|\| body\.actions_executed!==false/);
- assert.match(html,/js\/instituva-ai\.js\?v=20261129-assistance-1/);
+ assert.match(html,/js\/instituva-ai\.js\?v=20261203-v2-readonly-prod/);
 });
 
 
@@ -47,7 +47,7 @@ test("modernized chat presentation stays within assistant-specific selectors",()
  assert.match(html,/ai-visually-hidden/);
  assert.match(html,/data-ai-sources-details/);
  assert.match(html,/aria-label="Enviar mensaje"/);
- assert.match(html,/20261129-assistance-1/);
+ assert.match(html,/20261203-v2-readonly-prod/);
  assert.match(html,/>Enviar <span aria-hidden="true">↑<\/span>/);
  assert.match(html,/ai-chat-composer-actions \.submit-button \{[\s\S]*?background:#0096FF/);
  assert.match(html,/ai-chat-composer-actions \.submit-button:hover \{[^}]*background:#007EE6/);
@@ -69,4 +69,31 @@ test("diagnostic history has conversational presentation without changing source
  assert.match(js,/headings\.every\(\(heading,index\)=>chunks\[index\+1\]\.startsWith\(heading\+"\\n"\)\)/);
  assert.match(js,/labels=\["","Posibles causas","Qué comprobar","Qué puedes hacer","Lo que falta confirmar"\]/);
  assert.match(js,/const refs=Array\.from\(sources\.children\|\|\[\]\)/);
+});
+
+test("Markdown bold is rendered as safe DOM text and strong only",()=>{
+ const vm=require("node:vm");
+ const match=js.match(/const renderInlineBold=\(target,raw\)=>\{[\s\S]*?\n  \};/);
+ assert.ok(match,"renderer exists");
+ const node=(kind,text="")=>({
+  kind,textContent:text,children:[],
+  replaceChildren(){this.children=[];},
+  appendChild(child){this.children.push(child);}
+ });
+ const document={
+  createTextNode:text=>node("text",String(text)),
+  createElement:tag=>{assert.equal(tag,"strong");return node("strong");}
+ };
+ const expression=match[0].replace(/^const renderInlineBold=/,"").replace(/;$/,"");
+ const render=vm.runInNewContext("("+expression+")",{document});
+ const target=node("root");
+ render(target,'Registraron **5 empleados**. <img src=x onerror="bad()">');
+ assert.equal(target.children.filter(c=>c.kind==="strong").length,1);
+ assert.equal(target.children.map(c=>c.textContent).join(""),'Registraron 5 empleados. <img src=x onerror="bad()">');
+ assert.equal(target.children[1].textContent,"5 empleados");
+ render(target,"Marcador ** incompleto");
+ assert.equal(target.children[0].textContent,"Marcador ** incompleto");
+ render(target,"**0 trabajadores**");
+ assert.equal(target.children[1].textContent,"0 trabajadores");
+ assert.doesNotMatch(js,/\.innerHTML\s*=/);
 });
