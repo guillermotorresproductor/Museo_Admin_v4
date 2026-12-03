@@ -56,6 +56,22 @@ function bindInstituvaAi() {
   // Conversation state is display-only, kept solely in this page's DOM.
   // Do not persist it or include previous turns in API requests.
   const scrollChat=()=>{thread.scrollTop=thread.scrollHeight;};
+  // Render only **bold** from the model. Never parse HTML or inject markup.
+  // All other characters remain literal text nodes, including angle brackets.
+  const renderInlineBold=(target,raw)=>{
+    const value=String(raw).slice(0,14000);
+    const pattern=/\*\*([^\r\n*]+)\*\*/g;
+    target.replaceChildren();
+    let last=0;
+    for(const match of value.matchAll(pattern)){
+      target.appendChild(document.createTextNode(value.slice(last,match.index)));
+      const strong=document.createElement("strong");
+      strong.textContent=match[1];
+      target.appendChild(strong);
+      last=match.index+match[0].length;
+    }
+    target.appendChild(document.createTextNode(value.slice(last)));
+  };
   const appendMessage=(role,message)=>{
     const article=document.createElement("article");
     article.className="ai-chat-message ai-chat-message--"+(role==="user"?"user":"assistant");
@@ -64,7 +80,8 @@ function bindInstituvaAi() {
     heading.textContent=role==="user"?"Tú":"Asistencia";
     const text=document.createElement("p");
     text.className="ai-chat-body";
-    text.textContent=(role==="assistant"?historyAnswer(message):String(message)).slice(0,14000);
+    if(role==="assistant")renderInlineBold(text,role==="assistant"?historyAnswer(message):String(message));
+    else text.textContent=String(message).slice(0,14000);
     article.appendChild(heading);
     article.appendChild(text);
     history.appendChild(article);
@@ -118,8 +135,10 @@ function bindInstituvaAi() {
     const chunks=String(raw).split("\n\n");
     if(chunks.length!==6 ||
       !chunks[0].startsWith("INSTITUVA — DIAGNÓSTICO PRELIMINAR\n") ||
-      !headings.every((heading,index)=>chunks[index+1].startsWith(heading+"\n")))
+      !headings.every((heading,index)=>chunks[index+1].startsWith(heading+"\n"))){
+      renderInlineBold(answer,raw);
       return;
+    }
     const labels=["","Posibles causas","Qué comprobar","Qué puedes hacer","Lo que falta confirmar"];
     for(let index=0;index<headings.length;index++){
       const content=chunks[index+1].slice(headings[index].length+1).trim();
@@ -136,13 +155,13 @@ function bindInstituvaAi() {
         const list=document.createElement("ol");
         for(const line of lines){
           const item=document.createElement("li");
-          item.textContent=line.replace(/^\d+\.\s+/,"");
+          renderInlineBold(item,line.replace(/^\d+\.\s+/,""));
           list.appendChild(item);
         }
         section.appendChild(list);
       }else{
         const paragraph=document.createElement("p");
-        paragraph.textContent=lines.join("\n");
+        renderInlineBold(paragraph,lines.join("\n"));
         section.appendChild(paragraph);
       }
       formattedAnswer.appendChild(section);
