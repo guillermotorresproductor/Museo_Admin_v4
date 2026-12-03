@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {offTopic,OUT_OF_SCOPE,validatePublicSearch,validUrl,publicWebSearch,PUBLIC_DOMAINS} from "../supabase/functions/instituva-ai-v2/web.mjs";
+import {offTopic,OUT_OF_SCOPE,validatePublicSearch,validUrl,publicWebSearch,PUBLIC_DOMAINS,safePublicQuery} from "../supabase/functions/instituva-ai-v2/web.mjs";
 import {readGeofence} from "../supabase/functions/instituva-ai-v2/geofence.mjs";
 import {answerQuestion,AGENT_TOOLS,needsPublicWeb} from "../supabase/functions/instituva-ai-v2/agent.mjs";
 const actor={userId:"22222222-2222-4222-8222-222222222222",museumId:"11111111-1111-4111-8111-111111111111",role:"director_ejecutivo"};
@@ -26,6 +26,8 @@ test("web search allows only public approved institutional topics and domains",a
  assert.throws(()=>validatePublicSearch({topic:"museo_publico",query:"ponches de empleados del museo"}),/WEB_SCOPE_DENIED/);
  assert.throws(()=>validatePublicSearch({topic:"museo_publico",query:"Museo empleado persona@ejemplo.com"}),/WEB_SCOPE_DENIED/);
  assert.throws(()=>validatePublicSearch({topic:"restaurants",query:"Museo de la Música"}),/WEB_SCOPE_DENIED/);
+ assert.equal(safePublicQuery("museo_publico","Museo de la Música Guaynabo exposiciones Arian"),"Museo de la Música de Puerto Rico Guaynabo exposiciones");
+ assert.doesNotMatch(safePublicQuery("museo_publico","Museo de la Música Guaynabo noticias sobre Carmen"),/Carmen/);
  assert.equal(validUrl("https://instituva.com/noticias"),true);
  assert.equal(validUrl("https://outside.instituva.com.evil.example"),false);
  assert.equal(validUrl("http://museodelamusicadepr.com/noticias"),false);
