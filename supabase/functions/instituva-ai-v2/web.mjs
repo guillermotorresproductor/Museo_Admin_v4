@@ -13,7 +13,7 @@ export function offTopic(question){
 export function validatePublicSearch({topic,query}){
  if(!["museo_publico","instituva_publico","normativa_cultural"].includes(topic)
     ||typeof query!=="string"||query.length<6||query.length>170
-    ||PRIVATE.test(query)||/\b[0-9a-f]{8}-[0-9a-f-]{27,}\b/i.test(query)
+    ||PRIVATE.test(query)||offTopic(query)||/\b[0-9a-f]{8}-[0-9a-f-]{27,}\b/i.test(query)
     ||!INSTITUTIONAL.test(query))throw Error("WEB_SCOPE_DENIED");
  return query.trim();
 }
