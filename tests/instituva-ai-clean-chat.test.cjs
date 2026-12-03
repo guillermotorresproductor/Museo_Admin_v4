@@ -17,8 +17,13 @@ test("redundant stock preamble is removed only in assistant presentation",()=>{
   const end=ai.indexOf(";\n  const renderFormattedAnswer",start);
   assert.ok(start>=0 && end>start);
   const source=ai.slice(start,end+1).replace("const presentationAnswer=","presentationAnswer=");
-  const context={presentationAnswer:null};
-  vm.runInNewContext(source,context);
+  const cleanStart=ai.indexOf("const stripVisibleProvenance=");
+  const cleanEnd=ai.indexOf(";\n  const appendMessage=",cleanStart);
+  assert.ok(cleanStart>=0 && cleanEnd>cleanStart);
+  const cleaner=ai.slice(cleanStart,cleanEnd+1)
+    .replace("const stripVisibleProvenance=","stripVisibleProvenance=");
+  const context={presentationAnswer:null,stripVisibleProvenance:null};
+  vm.runInNewContext(cleaner+"\n"+source,context);
   const sample="INSTITUVA — DIAGNÓSTICO PRELIMINAR\nOrientación de solo lectura. No se ejecutó ninguna operación sobre los registros operacionales.\n\nAnálisis inicial\nResultado verificado\n\nHipótesis (no confirmadas)\nNo hay\n\nVerificaciones pendientes\nSin pendientes\n\nAcciones manuales propuestas (NO ejecutadas)\nNinguna\n\nLimitaciones de la evidencia\nSolo lo verificado";
   const result=context.presentationAnswer(sample);
   assert.doesNotMatch(result,/Orientación de solo lectura/);
@@ -35,5 +40,5 @@ test("existing read-only API contract and session isolation are preserved",()=>{
   assert.match(ai,/stored\.grants!==mountedGrants/);
   assert.match(ai,/const displayAnswer=presentationAnswer\(body\.answer\)/);
   assert.match(ai,/const displayAnswer=presentationAnswer\(item\.answer\)/);
-  assert.match(html,/js\/instituva-ai\.js\?v=20261203-web-citations-1/);
+  assert.match(html,/js\/instituva-ai\.js\?v=20261203-qa-only-1/);
 });
