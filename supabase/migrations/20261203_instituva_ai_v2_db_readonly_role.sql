@@ -6,7 +6,7 @@ DO $do$ BEGIN
    CREATE ROLE instituva_ai_reader NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
  END IF;
 END $do$;
-ALTER ROLE instituva_ai_reader NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+-- Role is created with least privilege; do not ALTER superuser flags.
 GRANT USAGE ON SCHEMA public TO instituva_ai_reader;
 CREATE SCHEMA IF NOT EXISTS instituva_ai_internal;
 REVOKE ALL ON SCHEMA instituva_ai_internal FROM PUBLIC,anon,authenticated;
@@ -220,6 +220,7 @@ $fn$;
 REVOKE ALL ON FUNCTION public.instituva_ai_read(jsonb) FROM PUBLIC,anon,authenticated,service_role;
 -- Temporary privilege only while transferring function ownership; revoked below.
 GRANT CREATE ON SCHEMA public TO instituva_ai_reader;
+GRANT instituva_ai_reader TO postgres;
 ALTER FUNCTION public.instituva_ai_read(jsonb) OWNER TO instituva_ai_reader;
 REVOKE CREATE ON SCHEMA public FROM instituva_ai_reader;
 GRANT EXECUTE ON FUNCTION public.instituva_ai_read(jsonb) TO authenticated;
