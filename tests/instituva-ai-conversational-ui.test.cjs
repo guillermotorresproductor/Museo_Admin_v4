@@ -29,7 +29,7 @@ test("selected name ambiguity and backend authorizations are retained",()=>{
  assert.match(js,/request\.employee_id=selectedId/);
  assert.match(js,/body\.diagnostic_contract!=="read_only_v1"/);
  assert.match(js,/body\.read_only!==true \|\| body\.actions_executed!==false/);
- assert.match(html,/js\/instituva-ai\.js\?v=20261203-web-citations-1/);
+ assert.match(html,/js\/instituva-ai\.js\?v=20261203-qa-only-1/);
 });
 
 
@@ -45,9 +45,9 @@ test("modernized chat presentation stays within assistant-specific selectors",()
  assert.match(html,/ai-title-accent/);
  assert.match(html,/ai-status-dot/);
  assert.match(html,/ai-visually-hidden/);
- assert.match(html,/data-ai-sources-details/);
+ assert.doesNotMatch(html,/data-ai-sources-details|data-ai-evidence|data-ai-sources|Fuentes documentales consultadas/);
  assert.match(html,/aria-label="Enviar mensaje"/);
- assert.match(html,/20261203-web-citations-1/);
+ assert.match(html,/20261203-qa-only-1/);
  assert.match(html,/>Enviar <span aria-hidden="true">↑<\/span>/);
  assert.match(html,/ai-chat-composer-actions \.submit-button \{[\s\S]*?background:#0096FF/);
  assert.match(html,/ai-chat-composer-actions \.submit-button:hover \{[^}]*background:#007EE6/);
@@ -68,7 +68,7 @@ test("diagnostic history has conversational presentation without changing source
  assert.match(js,/role==="assistant"\?historyAnswer\(message\)/);
  assert.match(js,/headings\.every\(\(heading,index\)=>chunks\[index\+1\]\.startsWith\(heading\+"\\n"\)\)/);
  assert.match(js,/labels=\["","Posibles causas","Qué comprobar","Qué puedes hacer","Lo que falta confirmar"\]/);
- assert.match(js,/const refs=Array\.from\(sources\.children\|\|\[\]\)/);
+ assert.match(js,/appendMessage\("assistant",stripVisibleProvenance\(answer\.textContent\)\)/);
 });
 
 test("Markdown bold is rendered as safe DOM text and strong only",()=>{
