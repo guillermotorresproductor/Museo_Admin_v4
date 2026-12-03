@@ -2,7 +2,7 @@
 const entry=(columns,permission,module,sensitive=false)=>Object.freeze({
   columns:Object.freeze(columns.split(",")),permission,module,sensitive,
 });
-export const CATALOG=Object.freeze({
+const ALL_CATALOG=Object.freeze({
   employees:entry("id,first_name,last_name,department,position,status,access_profile,hire_date","employees.read.all","administration",true),
   attendance_events:entry("id,employee_id,shift_id,event_type,occurred_at,classification,supersedes_event_id","attendance.history.read","administration",true),
   attendance_attempts:entry("id,employee_id,shift_id,requested_event,occurred_at,result,reason_code","attendance.history.read","administration",true),
@@ -35,6 +35,15 @@ export const CATALOG=Object.freeze({
   employee_notifications:entry("id,title,category,read_at,created_at","notifications.read.self",null,true),
   app_records:entry("id,module,record_key,created_at,updated_at","modules.documents.read","documents",true),
 });
+// These staging-only resources do not exist in MMPR production yet.
+// Never advertise a nonexistent table or let the agent query one.
+const unavailableInProduction=new Set([
+  "attendance_schedule_rules","attendance_schedule_exceptions",
+  "usher_shifts","usher_shift_audit","institutional_announcements"
+]);
+const production=globalThis.Deno?.env?.get("SUPABASE_URL")==="https://kfokfjngozgcwjpzxcsu.supabase.co";
+export const CATALOG=Object.freeze(Object.fromEntries(Object.entries(ALL_CATALOG)
+  .filter(([table])=>!production||!unavailableInProduction.has(table))));
 export const ROLE_CHAT=new Set(["administrador_general","director_ejecutivo","gerente_administrativo","gerente_museografica"]);
 export const ROLE_SENSITIVE=new Set(["administrador_general","director_ejecutivo"]);
 export function verifyActor(profile,employee,userId){
