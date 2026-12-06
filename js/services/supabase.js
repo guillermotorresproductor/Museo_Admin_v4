@@ -788,6 +788,16 @@ async function validateSupabasePasswordSetupSession(session, type) {
   if (type === "invite" && !user.invited_at) throw passwordSetupError("invalid_link");
   if (session.user?.id && session.user.id !== user.id) throw passwordSetupError("wrong_account");
   const profiles = await passwordSetupRequest(`/rest/v1/profiles?select=id,museum_id,email,role,status&id=eq.${encodeURIComponent(user.id)}&limit=2`, session);
+  if (profiles.length === 0 || (profiles.length === 1 && profiles[0].role === 'instituva_support')) {
+    const assigned = await passwordSetupRequest("/rest/v1/rpc/has_instituva_support_invitation", session, {
+      method: "POST", body: "{}"
+    });
+    if (assigned !== true) throw passwordSetupError("invalid_profile");
+    return {
+      access_token: session.access_token, refresh_token: session.refresh_token,
+      user: { id: user.id }, setup_type: type, support_technician: true
+    };
+  }
   const profile = profiles[0];
   if (profiles.length !== 1 || profile.id !== user.id || !profile.museum_id || !["active", "activo"].includes(String(profile.status).toLowerCase()) ||
       String(profile.email).toLowerCase() !== String(user.email).toLowerCase()) throw passwordSetupError("invalid_profile");
@@ -837,7 +847,7 @@ async function updateSupabaseSetupPassword(session, password) {
   try {
     const user = await passwordSetupRequest("/auth/v1/user", validated, { method: "PUT", body: JSON.stringify({ password }) });
     if (user.id !== validated.user.id) throw passwordSetupError("wrong_account");
-    if(!validated.external_accountant && (validated.invitation_id || validated.setup_type==='recovery')) {
+    if(!validated.support_technician && !validated.external_accountant && (validated.invitation_id || validated.setup_type==='recovery')) {
       const completed = await passwordSetupRequest('/functions/v1/accept-employee-invitation',validated,{
         method:'POST',body:JSON.stringify({action:'complete',invitation_id:validated.invitation_id})
       });

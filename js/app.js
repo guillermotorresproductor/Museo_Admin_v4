@@ -608,8 +608,18 @@ async function signInWithSupabase(email, password) {
   });
   const data = await response.json();
   if (!response.ok) throw new Error(data.error_description || data.msg || "No se pudo entrar a Supabase.");
-  saveSupabaseSession(data);
-  return data;
+  const assigned = await passwordSetupRequest('/rest/v1/rpc/has_instituva_support_invitation', data, {
+    method: 'POST', body: '{}'
+  });
+  let session = data;
+  if (assigned === true) {
+    const { verifySupportFactor } = await import('./services/support-mfa.mjs');
+    const authRequest = (path, body) => passwordSetupRequest('/auth/v1' + path, data,
+      body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) });
+    session = await verifySupportFactor(data, authRequest);
+  }
+  saveSupabaseSession(session);
+  return session;
 }
 
 const sensitiveUnlockMemory = new Map();
@@ -790,8 +800,13 @@ function bindSensitiveModuleGate({
 async function fetchSupabaseProfile() {
   const session = getSupabaseSession();
   if (!session?.user?.id) return null;
-const data = await supabaseGet(`/rest/v1/profiles?select=*&id=eq.${encodeURIComponent(session.user.id)}&limit=1`);
-  return data[0] || null;
+  const data = await supabaseGet(`/rest/v1/profiles?select=*&id=eq.${encodeURIComponent(session.user.id)}&limit=1`);
+  if (!data.length || data[0].role === 'instituva_support') {
+    return passwordSetupRequest('/rest/v1/rpc/current_support_context', session, {
+      method: 'POST', body: '{}'
+    });
+  }
+  return data[0];
 }
 
 async function currentMuseumContext() {
@@ -1966,7 +1981,7 @@ function bindLoginDemo() {
         const session = await signInWithSupabase(username, password);
         const profile = await fetchSupabaseProfile();
         localStorage.setItem(currentUserKey, profile?.full_name || session.user.email || username);
-        localStorage.setItem(currentAccessLevelKey, profile?.role === "administrador" ? "Administrador" : profile?.role === "ejecutivo" ? "Ejecutivo" : "Empleado");
+        localStorage.setItem(currentAccessLevelKey, profile?.role === "instituva_support" ? "Soporte Técnico INSTITUVA" : profile?.role === "administrador" ? "Administrador" : profile?.role === "ejecutivo" ? "Ejecutivo" : "Empleado");
         localStorage.removeItem(currentUserPhotoKey);
         await refreshCurrentPermissions();
         window.location.href = resolvePostLoginDestination();

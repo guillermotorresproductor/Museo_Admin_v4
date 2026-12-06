@@ -23,8 +23,13 @@ export async function requirePermission(req: Request, permission: string) {
   const { data: allowed, error: permissionError } = await caller.rpc("has_permission", { requested_permission: permission });
   if (permissionError || allowed !== true) throw new Error("FORBIDDEN");
   const admin = createClient(url, secretKey, { auth: { persistSession: false, autoRefreshToken: false } });
-  const { data: profile, error: profileError } = await admin.from("profiles").select("id,museum_id,email,status").eq("id", userData.user.id).single();
+  const { data: profile, error: profileError } = await admin.from("profiles").select("id,museum_id,email,status,role").eq("id", userData.user.id).single();
   if (profileError || !profile) throw new Error("PROFILE_REQUIRED");
+  if (profile.role === "instituva_support") {
+    const { data: context, error } = await caller.rpc("current_support_context");
+    if (error || context?.id !== userData.user.id || !context.museum_id) throw new Error("FORBIDDEN");
+    return { admin, caller, user: userData.user, profile: { ...profile, museum_id: context.museum_id, status: context.status } };
+  }
   return { admin, caller, user: userData.user, profile };
 }
 
