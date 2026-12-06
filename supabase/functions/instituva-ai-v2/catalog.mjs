@@ -56,7 +56,7 @@ export function verifyActor(profile,employee,userId){
 export function assertCatalogAccess(table,actor){
   const spec=CATALOG[table];
   if(!spec)throw Error("FORBIDDEN");
-  if(spec.sensitive&&!ROLE_SENSITIVE.has(actor.role))throw Error("FORBIDDEN");
+  if(!ROLE_CHAT.has(actor.role))throw Error("FORBIDDEN");
   return spec;
 }
 export const TOOLS_ALLOWED=Object.freeze(["consultar_registros","leer_repositorio"]);
