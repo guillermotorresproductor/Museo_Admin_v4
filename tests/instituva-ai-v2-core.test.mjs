@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {verifyActor,assertCatalogAccess} from "../supabase/functions/instituva-ai-v2/catalog.mjs";
 import {parseQueries,readRecords,readRepository} from "../supabase/functions/instituva-ai-v2/gateway.mjs";
 import {readMemory,sealMemory} from "../supabase/functions/instituva-ai-v2/memory.mjs";
+import {createRpcReader} from "../supabase/functions/instituva-ai-v2/reader.mjs";
 import {answerQuestion} from "../supabase/functions/instituva-ai-v2/agent.mjs";
 
 const museo="11111111-1111-4111-8111-111111111111";
@@ -54,13 +55,13 @@ test("validación de usuario activo y mismo museo",()=>{
  assert.throws(()=>verifyActor(profile,{...staff,museum_id:"otro"},user),/FORBIDDEN/);
  assert.throws(()=>verifyActor(profile,{...staff,status:"inactivo"},user),/FORBIDDEN/);
 });
-test("solo Administrador y Director acceden a datos sensibles",()=>{
- for(const table of ["employees","attendance_events","finance_records","finance_checks","inventory_items","employee_compensation"]){
-  assert.throws(()=>assertCatalogAccess(table,manager),/FORBIDDEN/);
-  assert.ok(assertCatalogAccess(table,admin));
+test("los cuatro perfiles del chat comparten el catálogo de lectura",()=>{
+ for(const role of ["administrador_general","director_ejecutivo","gerente_administrativo","gerente_museografica"]){
+  for(const table of ["employees","attendance_events","finance_records","finance_checks","inventory_items","employee_compensation","collection_items"]){
+   assert.ok(assertCatalogAccess(table,{...admin,role}));
+  }
  }
- assert.throws(()=>assertCatalogAccess("collection_items",manager),/FORBIDDEN/);
- assert.ok(assertCatalogAccess("collection_items",admin));
+ assert.throws(()=>assertCatalogAccess("finance_checks",{...admin,role:"tecnico"}),/FORBIDDEN/);
 });
 test("prohíbe tablas, columnas, límites y agregados no permitidos",()=>{
  assert.throws(()=>parseQueries(query("audit_logs"),admin),/FORBIDDEN/);
@@ -98,11 +99,6 @@ test("lectura directiva autorizada usa lector protegido, no la RLS limitada al e
  assert.equal(callerLog.reads.length,0);
  assert.equal(readerLog.reads.length,1);
  assert.ok(readerLog.reads[0].filters.some(([key,op,value])=>key==="museum_id"&&value===museo));
-});
-test("deniega lecturas si RPC rechaza permiso",async()=>{
- const {client,log}=fakeClient({},false);
- await assert.rejects(readRecords(query("calendar_events"),admin,client),/FORBIDDEN/);
- assert.equal(log.reads.length,0);
 });
 test("conteo distinct con ámbito de museo, no cuenta otra institución",async()=>{
  const rows=[
@@ -242,6 +238,7 @@ test("orienta sobre impresión de cheques sin consultar datos financieros",async
  for(const role of ["director_ejecutivo","gerente_administrativo"]){
   for(const question of ["Hola! Quiero imprimir un cheque, que hago?","¿Cómo puedo imprimir un cheque en INSTITUVA?"]){
    const result=await answerQuestion({question,actor:{...admin,role},client,apiKey:"fake",
+    requestContext:"Contexto temporal: hoy en Puerto Rico",
     modelRequest:async()=>assert.fail("La guía de impresión no requiere el modelo")});
    assert.match(result.answer,/Finanzas → Cheques.*Imprimir.*impresora/);
    assert.equal(result.actions_executed,false);
@@ -252,7 +249,11 @@ test("orienta sobre impresión de cheques sin consultar datos financieros",async
 });
 
 test("una solicitud sobre un cheque específico conserva el control de acceso",async()=>{
- const {client,log}=fakeClient({},false);
+ const requests=[];
+ const client={rpc:async(name)=>{
+  requests.push(name);
+  return {error:{code:"42501"}};
+ }};
  let calls=0;
  const modelRequest=async()=>({ok:true,json:async()=>({
   status:"completed",output:++calls===1?[{
@@ -261,9 +262,8 @@ test("una solicitud sobre un cheque específico conserva el control de acceso",a
   }]:[{type:"message",content:[{type:"output_text",text:"Respuesta del modelo."}]}]
  })});
  const result=await answerQuestion({question:"Quiero imprimir el cheque 123",
-  actor:admin,client,apiKey:"fake",modelRequest});
+  actor:manager,client,reader:createRpcReader(client,manager),apiKey:"fake",modelRequest});
  assert.match(result.answer,/No tienes autorización/);
- assert.equal(log.rpc.length,1);
- assert.deepEqual(log.reads,[]);
+ assert.deepEqual(requests,["instituva_ai_read"]);
  assert.deepEqual(result.sources,[]);
 });
