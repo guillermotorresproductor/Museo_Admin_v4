@@ -476,6 +476,16 @@ function bindInstituvaAi() {
         }
         verifiedMuseum=museum;
         restoreConversation();
+        if (context === "asistencia") {
+          const rawCase = sessionStorage.getItem("attendance-ai-case");
+          if (rawCase) {
+            sessionStorage.removeItem("attendance-ai-case");
+            const selected = JSON.parse(rawCase);
+            if (selected.user === mountedUserId && typeof selected.employee === "string" && /^\d{4}-\d{2}-\d{2}$/.test(selected.day)) {
+              questionInput.value = "Explica las discrepancias de asistencia de " + selected.employee + " del " + selected.day + " y qué queda pendiente.";
+            }
+          }
+        }
         return !accessRevoked;
       }catch{
         revokeAiContext("No se pudieron verificar los permisos de esta sesión.");

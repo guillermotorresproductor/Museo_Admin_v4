@@ -4,6 +4,8 @@ const entry=(columns,permission,module,sensitive=false)=>Object.freeze({
 });
 const ALL_CATALOG=Object.freeze({
   employees:entry("id,first_name,last_name,department,position,status,access_profile,hire_date","employees.read.all","administration",true),
+  attendance_brief_cases:entry("id,employee_name,work_day,pending,details","attendance.history.read",null),
+  attendance_edit_report:entry("id,shift_date,employee_name,editor_name,editor_role,editor_user_id,edited_at,event_type,original_time,corrected_time,reason,requester_user_id,interval_change_seconds","attendance.history.read","administration",true),
   attendance_events:entry("id,employee_id,shift_id,event_type,occurred_at,classification,supersedes_event_id","attendance.history.read","administration",true),
   attendance_attempts:entry("id,employee_id,shift_id,requested_event,occurred_at,result,reason_code","attendance.history.read","administration",true),
   attendance_correction_requests:entry("id,employee_id,shift_id,requested_event_type,requested_occurred_at,status,requested_at,decided_at","attendance.history.read","administration",true),
@@ -54,6 +56,7 @@ export function verifyActor(profile,employee,userId){
   return Object.freeze({userId,museumId:profile.museum_id,role:employee.access_profile});
 }
 export function assertCatalogAccess(table,actor){
+  if(table==="attendance_edit_report" && !["director_ejecutivo","administrador_general"].includes(actor.role))throw Error("FORBIDDEN");
   const spec=CATALOG[table];
   if(!spec)throw Error("FORBIDDEN");
   if(spec.sensitive&&!ROLE_SENSITIVE.has(actor.role))throw Error("FORBIDDEN");

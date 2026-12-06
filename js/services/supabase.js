@@ -22,11 +22,37 @@ async function supabaseGet(path) {
     }
 
 
-    async function supabasePost(path, body) {
+const signedAttendanceActions = new Set([
+  "schedule_employee_shift", "cancel_employee_shift", "set_employee_day_off",
+  "save_schedule_week_draft", "discard_schedule_week_draft", "publish_schedule_week",
+  "set_attendance_exclusion"
+]);
+
+async function selectAttendanceSignature() {
+  const employee = await fetchOwnSupabaseEmployee();
+  if (!employee || !["administrador_general", "director_ejecutivo", "gerente_administrativo"].includes(employee.accessProfile)) return null;
+  const dialog = document.createElement("dialog");
+  dialog.innerHTML = '<form method="dialog"><label>Firmar edición con mi cargo <select required><option value="">Seleccione su cargo</option></select></label><p><button value="cancel" formnovalidate>Cancelar</button> <button value="sign">Confirmar</button></p></form>';
+  const select = dialog.querySelector("select");
+  select.add(new Option(employeeAccessLabel(employee.accessProfile), employee.accessProfile));
+  document.body.append(dialog);
+  const choice = new Promise(resolve => dialog.addEventListener("close", () => resolve(dialog.returnValue === "sign" && select.value), {once:true}));
+  dialog.showModal();
+  const role = await choice;
+  dialog.remove();
+  if (!role) throw new Error("Edición cancelada.");
+  return role;
+}
+
+async function supabasePost(path, body, editorRole) {
+    const action = path.split("/").pop();
+    if (signedAttendanceActions.has(action) || (action === "decide_attendance_correction" && body.p_decision === "approved")) {
+      editorRole = await selectAttendanceSignature();
+    }
+    const headers = await supabaseAuthHeaders();
+    if (editorRole) headers["x-instituva-editor-role"] = editorRole;
     const response = await fetch(`${supabaseUrl}${path}`, {
-        method: "POST",
-        headers: await supabaseAuthHeaders(),
-        body: JSON.stringify(body)
+        method: "POST", headers, body: JSON.stringify(body)
     });
 
     const data = await response.json();
@@ -326,7 +352,7 @@ async function decideAttendanceCorrection(requestId, decision, reason) {
 }
 
 async function decideSupabaseAttendanceCorrection(requestId, decision, reason) {
-  return manageSupabaseAttendanceCorrection("decide", { request_id: requestId, decision, reason });
+  return decideAttendanceCorrection(requestId, decision, reason);
 }
 
 async function fetchOwnSupabaseNotifications(limit = 5) {
@@ -383,14 +409,14 @@ async function fetchAttendanceCorrectionAuthorizers() {
   return Array.isArray(data) ? data : [];
 }
 
-async function correctShiftAttendancePunches(shiftId, motive, explanation, authorizedEmployeeId, changes) {
+async function correctShiftAttendancePunches(shiftId, motive, explanation, authorizedEmployeeId, changes, editorRole) {
   return supabasePost("/rest/v1/rpc/correct_shift_attendance_punches", {
     p_shift_id: shiftId,
     p_motive: motive,
     p_explanation: explanation,
     p_authorized_employee_id: authorizedEmployeeId,
     p_changes: changes
-  });
+  }, editorRole);
 }
 
 async function setAttendanceExclusion(shiftId, eventId, action, motive, explanation) {
