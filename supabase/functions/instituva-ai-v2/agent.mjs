@@ -1,4 +1,4 @@
-import {CATALOG} from "./catalog.mjs";
+import {CATALOG,ROLE_SENSITIVE} from "./catalog.mjs";
 import {readRecords,readRepository,readKnowledge,KNOWLEDGE_TOC} from "./gateway.mjs";
 import {readMemory,sealMemory} from "./memory.mjs";
 import {readGeofence} from "./geofence.mjs";
@@ -58,7 +58,7 @@ export function extractText(response){
 }
 function instructions(actor){
  const visible=Object.entries(CATALOG).filter(([,s])=>!s.sensitive||
-  ["administrador_general","director_ejecutivo"].includes(actor.role))
+  ROLE_SENSITIVE.has(actor.role))
   .map(([table,s])=>({table,fields:s.columns}));
  return "Eres INSTITUVA AI, investigador institucional. Responde en español en 1 a 3 oraciones. "+
   "Investiga antes de afirmar hechos; puedes consultar varias fuentes por pregunta. "+

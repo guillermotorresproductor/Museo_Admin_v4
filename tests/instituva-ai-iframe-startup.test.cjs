@@ -20,7 +20,7 @@ test("AI frame initializes after auth gate and before unrelated modules",()=>{
   assert.match(fastpath,/employee\.authUserId === userId/);
   assert.match(fastpath,/employee\.statusCode === "activo"/);
   assert.match(fastpath,/allowedProfiles\.has\(employee\.accessProfile\)/);
-  assert.match(fastpath,/if \(!instituvaAiUiEnabled \|\| !allowedEmployee\)/);
+  assert.match(fastpath,/if \(!instituvaAiUiEnabled \|\| !\(support \|\| allowedEmployee\)\)/);
   assert.match(fastpath,/bindInstituvaAi\(\)/);
   assert.match(fastpath,/document\.body\.classList\.add\("app-ready"\)/);
   assert.match(fastpath,/showProtectedAccessDenied\("No se pudo inicializar/);

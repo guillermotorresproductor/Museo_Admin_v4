@@ -45,7 +45,7 @@ const production=globalThis.Deno?.env?.get("SUPABASE_URL")==="https://kfokfjngoz
 export const CATALOG=Object.freeze(Object.fromEntries(Object.entries(ALL_CATALOG)
   .filter(([table])=>!production||!unavailableInProduction.has(table))));
 export const ROLE_CHAT=new Set(["administrador_general","director_ejecutivo","gerente_administrativo","gerente_museografica"]);
-export const ROLE_SENSITIVE=new Set(["administrador_general","director_ejecutivo"]);
+export const ROLE_SENSITIVE=new Set(["administrador_general","director_ejecutivo","instituva_support"]);
 export function verifyActor(profile,employee,userId){
   if(!profile || profile.id!==userId || !/^[0-9a-f-]{36}$/i.test(profile.museum_id||"") ||
      !["activo","active"].includes(profile.status) || !employee ||

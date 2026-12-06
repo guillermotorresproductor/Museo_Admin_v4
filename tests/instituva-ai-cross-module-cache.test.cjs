@@ -13,7 +13,7 @@ test("AI-enabled app/config cache versions are consistent across major museum mo
 });
 test("production still mounts dock exclusively after exact staff role validation",()=>{
   const app=fs.readFileSync("js/app.js","utf8");
-  assert.match(app,/const canUseAi = instituvaAiUiEnabled && Boolean\(aiActiveStaff\);/);
+  assert.match(app,/const canUseAi = instituvaAiUiEnabled && \(Boolean\(aiActiveStaff\) \|\| await canUseSupportAi\(\)\);/);
   assert.match(app,/aiDockScript\.src = "js\/instituva-ai-dock\.js\?v=20261129-send-blue-1";/);
   assert.match(app,/aiAuthorizedRoles\.has\(e\.accessProfile\)/);
 });
