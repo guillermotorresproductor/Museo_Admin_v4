@@ -6239,7 +6239,7 @@ function bindAttendanceHistory() {
     if (text.includes("REASON_REQUIRED")) return "Seleccione un motivo.";
     if (text.includes("REASON_NOT_ALLOWED")) return "El motivo no es válido.";
     if (text.includes("EXPLANATION_REQUIRED")) return "Escriba la explicación.";
-    if (text.includes("AUTHORIZER_REQUIRED")) return "Seleccione quién autorizó.";
+    if (text.includes("AUTHORIZER_REQUIRED")) return "Seleccione su cargo.";
     if (text.includes("AUTHORIZER_NOT_FOUND")) return "La persona que autoriza no pertenece a este museo.";
     if (text.includes("TIME_ENTRY_AMBIGUOUS") || text.includes("TIME_ENTRY_NOT_RECONCILABLE")) return "No se pudo conciliar el fichaje. No se guardó ningún cambio.";
     if (text.includes("TIME_ENTRY_OPEN_CONFLICT")) return "Restaurar dejaría dos fichajes abiertos. No se guardó ningún cambio.";
@@ -6304,11 +6304,11 @@ function bindAttendanceHistory() {
       const motiveLabel = Object.fromEntries(motives.filter(([value]) => value));
       const punchLabel = Object.fromEntries(fields);
       const historyRows = (detail.history || []).map((item) => `<tr><td>${safeHtml(punchLabel[item.event_type] || item.event_type || "—")}</td><td>${clock(item.original_at)}</td><td>${clock(item.corrected_at)}</td><td>${safeHtml(motiveLabel[item.motive] || "—")}</td><td>${safeHtml(item.explanation || "—")}</td><td>${safeHtml(item.authorized_by || "—")}</td><td>${safeHtml(item.corrected_by || "—")}</td><td>${clock(item.corrected_on)}</td></tr>`).join("");
-      const authorizerOptions = [`<option value="">Seleccione quién autorizó</option>`].concat((authorizers || []).map((person) => `<option value="${safeHtml(person.id)}">${safeHtml(person.name || "Empleado")}</option>`)).join("");
+      const authorizerOptions = [`<option value="">Seleccione su cargo</option>`].concat((authorizers || []).map((person) => `<option value="${safeHtml(person.id)}" data-role="${safeHtml(person.role)}">${safeHtml(employeeAccessLabel(person.role))} · ${safeHtml(person.name || "Empleado")}</option>`)).join("");
       const punchButtons = canExclude && !historyOnly && !detail.shift_excluded
         ? fields.filter(([key]) => events[key]?.id).map(([key, name]) => `<button class="button secondary" type="button" data-event-exclusion data-event="${safeHtml(events[key].id)}" data-action="${events[key].excluded ? "restore" : "exclude"}">${events[key].excluded ? "Restaurar ponche" : "Excluir ponche"} · ${safeHtml(name)}</button>`).join("")
         : "";
-      editor.innerHTML = `<h3>${historyOnly ? "Historial de ponches" : "Revisar / Editar ponches"}</h3><p>${safeHtml(shiftDate)} · Programado ${clock(detail.starts_at)} – ${clock(detail.ends_at)}</p>${detail.shift_excluded ? `<p class="attendance-excluded">${excludedMark}</p>` : ""}${historyOnly || !canCorrect ? "" : `<form class="punch-correct-form" data-punch-form><div class="form-row">${fields.map(([key, name]) => `<label class="field"><span>${name}${events[key]?.excluded ? ` <span class="attendance-excluded">${excludedMark}</span>` : ""}</span><input type="time" name="${key}" value="${punchTime(events[key]?.occurred_at)}" data-event-id="${safeHtml(events[key]?.id || "")}" data-original="${punchTime(events[key]?.occurred_at)}"${events[key]?.excluded ? " disabled" : ""}></label>`).join("")}</div><label class="field"><span>Motivo</span><select name="motive">${motives.map(([value, label]) => `<option value="${safeHtml(value)}">${safeHtml(label)}</option>`).join("")}</select></label><label class="field"><span>Explicación</span><textarea name="explanation"></textarea></label><label class="field"><span>Autorizado por</span><select name="authorizedBy">${authorizerOptions}</select></label><div class="attendance-period-nav"><button class="button" type="submit">Guardar corrección</button><button class="button secondary" type="button" data-punch-cancel>Cancelar</button></div><p class="form-message" data-punch-message></p></form>`}${punchButtons ? `<div class="attendance-period-nav">${punchButtons}</div>` : ""}<div class="punch-history-wrap"><table class="data-table"><thead><tr><th>Ponche</th><th>Original</th><th>Corregido</th><th>Motivo</th><th>Explicación</th><th>Autorizado por</th><th>Corregido por</th><th>Fecha y hora</th></tr></thead><tbody>${historyRows || "<tr><td colspan=\"8\">Sin correcciones anteriores.</td></tr>"}</tbody></table></div>`;
+      editor.innerHTML = `<h3>${historyOnly ? "Historial de ponches" : "Revisar / Editar ponches"}</h3><p>${safeHtml(shiftDate)} · Programado ${clock(detail.starts_at)} – ${clock(detail.ends_at)}</p>${detail.shift_excluded ? `<p class="attendance-excluded">${excludedMark}</p>` : ""}${historyOnly || !canCorrect ? "" : `<form class="punch-correct-form" data-punch-form><div class="form-row">${fields.map(([key, name]) => `<label class="field"><span>${name}${events[key]?.excluded ? ` <span class="attendance-excluded">${excludedMark}</span>` : ""}</span><input type="time" name="${key}" value="${punchTime(events[key]?.occurred_at)}" data-event-id="${safeHtml(events[key]?.id || "")}" data-original="${punchTime(events[key]?.occurred_at)}"${events[key]?.excluded ? " disabled" : ""}></label>`).join("")}</div><label class="field"><span>Motivo</span><select name="motive">${motives.map(([value, label]) => `<option value="${safeHtml(value)}">${safeHtml(label)}</option>`).join("")}</select></label><label class="field"><span>Explicación</span><textarea name="explanation"></textarea></label><label class="field"><span>Firmar con mi cargo</span><select required name="authorizedBy">${authorizerOptions}</select></label><div class="attendance-period-nav"><button class="button" type="submit">Guardar corrección</button><button class="button secondary" type="button" data-punch-cancel>Cancelar</button></div><p class="form-message" data-punch-message></p></form>`}${punchButtons ? `<div class="attendance-period-nav">${punchButtons}</div>` : ""}<div class="punch-history-wrap"><table class="data-table"><thead><tr><th>Ponche</th><th>Original</th><th>Corregido</th><th>Motivo</th><th>Explicación</th><th>Autorizado por</th><th>Corregido por</th><th>Fecha y hora</th></tr></thead><tbody>${historyRows || "<tr><td colspan=\"8\">Sin correcciones anteriores.</td></tr>"}</tbody></table></div>`;
       editor.querySelector("[data-punch-cancel]")?.addEventListener("click", () => { editor.hidden = true; });
       editor.querySelectorAll("[data-event-exclusion]").forEach((button) => {
         button.addEventListener("click", () => applyExclusion(detail.shift_id, button.dataset.event, button.dataset.action, employeeId, shiftDate));
@@ -6343,13 +6343,13 @@ function bindAttendanceHistory() {
           return;
         }
         if (!form.authorizedBy.value) {
-          note.textContent = "Seleccione quién autorizó.";
+          note.textContent = "Seleccione su cargo.";
           note.className = "form-message error";
           return;
         }
         note.textContent = "Guardando...";
         try {
-          await correctShiftAttendancePunches(detail.shift_id, form.motive.value, form.explanation.value.trim(), form.authorizedBy.value, changes);
+          await correctShiftAttendancePunches(detail.shift_id, form.motive.value, form.explanation.value.trim(), form.authorizedBy.value, changes, form.authorizedBy.selectedOptions[0].dataset.role);
           note.textContent = "Corrección guardada.";
           await load();
           await openPunchEditor(employeeId, shiftDate, false);
@@ -8433,6 +8433,59 @@ function needsEarlyPunchConfirmation(action, latestEvent, now = Date.now()) {
   return elapsed < 60 * 60 * 1000;
 }
 
+async function renderAttendanceMorningBrief(employee) {
+  const section = document.querySelector("[data-morning-brief]");
+  if (!section || !["administrador_general", "director_ejecutivo", "gerente_administrativo"].includes(employee?.accessProfile)) return;
+  section.hidden = false;
+  const target = section.querySelector("[data-brief-rows]");
+  const live = section.querySelector("[data-live-limit]");
+  let refreshing = false;
+  const refreshLimits = async () => {
+    if (refreshing || document.hidden) return;
+    refreshing = true;
+    try {
+      const day = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Puerto_Rico", year:"numeric", month:"2-digit", day:"2-digit" }).format(new Date());
+      const notices = await supabaseGet("/rest/v1/employee_notifications?select=message&category=eq.attendance_daily_limit&recipient_user_id=eq." +
+        encodeURIComponent(employee.authUserId) + "&attendance_day=eq." + encodeURIComponent(day) + "&order=created_at.desc");
+      live.replaceChildren(...notices.map(n => {
+        const item = document.createElement("p");
+        item.textContent = n.message;
+        return item;
+      }));
+    } catch { live.textContent = "No se pudieron consultar los avisos de hoy."; }
+    finally { refreshing = false; }
+  };
+  const interval = window.setInterval(refreshLimits, 60000);
+  window.addEventListener("pagehide", () => window.clearInterval(interval), { once:true });
+  target.textContent = "Consultando asistencia…";
+  try {
+    const rows = await supabasePost("/rest/v1/rpc/open_attendance_morning_brief", {});
+    void refreshLimits();
+    target.replaceChildren();
+    if (!rows.length) target.textContent = "Sin discrepancias pendientes.";
+    for (const row of rows) {
+      const article = document.createElement("article");
+      const name = document.createElement("strong");
+      name.textContent = row.employee + " · " + row.day;
+      const detail = document.createElement("p");
+      detail.textContent = (row.pending ? "Revisar · " : "Resuelto · ") + row.details;
+      const link = document.createElement("a");
+      link.textContent = "Ver con INSTITUVA AI";
+      link.href = "asistente-ia.html?context=asistencia";
+      link.addEventListener("click", () => {
+        // The case stays in this authenticated tab, outside the URL and access logs.
+        sessionStorage.setItem("attendance-ai-case", JSON.stringify({
+          user: getSupabaseSession()?.user?.id, employee: row.employee, day: row.day
+        }));
+      });
+      article.append(name, detail, link);
+      target.append(article);
+    }
+  } catch {
+    target.textContent = "No se pudo cargar el resumen de Asistencia.";
+  }
+}
+
 async function bindEmployeePortal() {
   if (!document.querySelector("[data-employee-portal]")) return;
   const session = getSupabaseSession();
@@ -8448,6 +8501,7 @@ async function bindEmployeePortal() {
     if (account) account.textContent = "No se pudo confirmar un vínculo único de empleado.";
     return;
   }
+  await renderAttendanceMorningBrief(employee);
   if (employee?.accessProfile === "director_ejecutivo") {
     bindExecutiveFinanceControls(profile);
     await bindExecutiveEmployeePortal(profile, employee);
