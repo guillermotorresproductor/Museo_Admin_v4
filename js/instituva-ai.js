@@ -324,6 +324,7 @@ function bindInstituvaAi() {
   // original user and effective access grants, then recheck the live database
   // before sending or displaying a response, on focus and periodically.
   // This check never queries employee or financial records.
+  const useV2 = (typeof isSupportAccountDisplay === "function" && isSupportAccountDisplay()) || ["mmdpr.org","www.mmdpr.org","feat-instituva-ai-agent-v2-r.instituva-app.pages.dev"].includes(window.location.hostname);
   const mountedUserId=typeof getSupabaseSession==="function"
     ? String(getSupabaseSession()?.user?.id||"") : "";
   const mountedGrants=typeof currentPermissions!=="undefined"
@@ -553,7 +554,7 @@ function bindInstituvaAi() {
       if(accessRevoked)return;
       const request={mode:queryMode,question};
       if(conversationContext)request.conversation_context=conversationContext;
-      if(["mmdpr.org","www.mmdpr.org","feat-instituva-ai-agent-v2-r.instituva-app.pages.dev"].includes(window.location.hostname) && aiV2Token)
+      if(useV2 && aiV2Token)
         request.conversation_context={...(request.conversation_context||{}),
           verified_history_token:aiV2Token};
       if (queryMode==="attendance" || queryMode==="auto") {
@@ -563,7 +564,7 @@ function bindInstituvaAi() {
       }
       if (queryMode==="finance") request.year=fiscalYear;
       if (queryMode==="schedules") request.start_day=start_day;
-      const res=await fetch(`${supabaseUrl}/functions/v1/${["mmdpr.org","www.mmdpr.org","feat-instituva-ai-agent-v2-r.instituva-app.pages.dev"].includes(window.location.hostname)?"instituva-ai-v2":"instituva-ai-assistant"}`,{
+      const res=await fetch(`${supabaseUrl}/functions/v1/${useV2?"instituva-ai-v2":"instituva-ai-assistant"}`,{
         method:"POST",headers,body:JSON.stringify(request),cache:"no-store"
       });
       const body=await res.json().catch(()=>({}));
@@ -586,7 +587,7 @@ function bindInstituvaAi() {
           !Array.isArray(body.sources))
         throw Error("Respuesta del servicio no válida.");
       conversationContext=validatedContext(body.conversation_context);
-      if(["mmdpr.org","www.mmdpr.org","feat-instituva-ai-agent-v2-r.instituva-app.pages.dev"].includes(window.location.hostname))
+      if(useV2)
         aiV2Token=typeof body.conversation_context?.verified_history_token==="string"
           ?body.conversation_context.verified_history_token:null;
       const displayAnswer=presentationAnswer(body.answer);

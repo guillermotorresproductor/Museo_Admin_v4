@@ -29,20 +29,29 @@ Deno.serve(async(req:Request)=>{
    auth:{persistSession:false,autoRefreshToken:false}});
   const {data:{user},error:authError}=await client.auth.getUser();
   if(authError||!user)throw Error("AUTH_REQUIRED");
-  const {data:profile,error:profileError}=await client.from("profiles")
-   .select("id,museum_id,status").eq("id",user.id).single();
-  if(profileError||!profile)throw Error("FORBIDDEN");
-  const {data:staff,error:staffError}=await client.from("employees")
-   .select("profile_id,museum_id,status,access_profile")
-   .eq("profile_id",user.id).eq("museum_id",profile.museum_id).eq("status","activo").limit(2);
-  if(staffError||!Array.isArray(staff)||staff.length!==1)throw Error("FORBIDDEN");
-  const actor=verifyActor(profile,staff[0],user.id);
+  const {data:support,error:supportError}=await client.rpc("current_support_context");
+  if(supportError)throw Error("FORBIDDEN");
+  const actor=await (async()=>{
+    if(support){
+      if(support.role!=="instituva_support" || support.status!=="active" ||
+        support.id!==user.id || !/^[0-9a-f-]{36}$/i.test(support.museum_id||""))throw Error("FORBIDDEN");
+      return {userId:user.id,museumId:support.museum_id,role:support.role};
+    }
+    const {data:profile,error:profileError}=await client.from("profiles")
+     .select("id,museum_id,status").eq("id",user.id).single();
+    if(profileError||!profile)throw Error("FORBIDDEN");
+    const {data:staff,error:staffError}=await client.from("employees")
+     .select("profile_id,museum_id,status,access_profile")
+     .eq("profile_id",user.id).eq("museum_id",profile.museum_id).eq("status","activo").limit(2);
+    if(staffError||!Array.isArray(staff)||staff.length!==1)throw Error("FORBIDDEN");
+    return verifyActor(profile,staff[0],user.id);
+  })();
   const stageHost=url==="https://lonpdmxdvbxuagqxztig.supabase.co";
   const pilotMuseum="00000000-0000-0000-0000-000000000001";
   // Production rollout is pinned to the one authorized museum, never all tenants.
   const prodMuseum="a1f597f7-44a2-44b2-9214-93364c2a12ff";
   const prodHost=url==="https://kfokfjngozgcwjpzxcsu.supabase.co";
-  const enabled=(stageHost&&actor.museumId===pilotMuseum)||
+  const enabled=actor.role==="instituva_support" || (stageHost&&actor.museumId===pilotMuseum)||
     (prodHost&&actor.museumId===prodMuseum);
   if(!enabled)throw Error("NOT_ENABLED");
   // Authenticated RPC executes as the exclusive NOLOGIN read-only SQL role.

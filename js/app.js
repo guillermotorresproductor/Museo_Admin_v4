@@ -8643,22 +8643,29 @@ async function initApp() {
     return;
   }
   if (enforceAuthenticatedPageAccess()) return;
+  const canUseSupportAi = async () => {
+    if (!instituvaAiUiEnabled || !isSupportAccountDisplay()) return false;
+    const context = await fetchSupabaseProfile().catch(() => null);
+    return context?.role === "instituva_support" && context.status === "active" &&
+      context.id === getSupabaseSession()?.user?.id && Boolean(context.museum_id);
+  };
   // The AI companion is self-contained. Never initialize unrelated museum
   // modules inside the iframe: an exception there could leave the page hidden.
   if (getCurrentPage() === "asistente-ia.html") {
     try {
       // Fail closed if the employee record cannot be verified.
-      const loaded = await syncEmployeeCacheFromSupabase();
-      if (!loaded) throw Error("EMPLOYEE_LOOKUP_UNAVAILABLE");
+      const support = await canUseSupportAi();
+      const loaded = !support && await syncEmployeeCacheFromSupabase();
+      if (!loaded && !support) throw Error("EMPLOYEE_LOOKUP_UNAVAILABLE");
       const allowedProfiles = new Set([
         "administrador_general", "director_ejecutivo",
         "gerente_administrativo", "gerente_museografica"
       ]);
       const userId = getSupabaseSession()?.user?.id || "";
-      const allowedEmployee = getEmployeeRecords().some(employee =>
+      const allowedEmployee = loaded && getEmployeeRecords().some(employee =>
         employee.authUserId === userId && employee.statusCode === "activo" &&
         allowedProfiles.has(employee.accessProfile));
-      if (!instituvaAiUiEnabled || !allowedEmployee) {
+      if (!instituvaAiUiEnabled || !(support || allowedEmployee)) {
         showProtectedAccessDenied("Su perfil no autoriza utilizar INSTITUVA AI.");
         return;
       }
@@ -8683,7 +8690,7 @@ async function initApp() {
   const aiAuthorizedRoles = new Set(["administrador_general","director_ejecutivo","gerente_administrativo","gerente_museografica"]);
   const aiSessionUserId = getSupabaseSession()?.user?.id || "";
   const aiActiveStaff = getEmployeeRecords().find(e => e.authUserId === aiSessionUserId && e.statusCode === "activo" && aiAuthorizedRoles.has(e.accessProfile));
-  const canUseAi = instituvaAiUiEnabled && Boolean(aiActiveStaff);
+  const canUseAi = instituvaAiUiEnabled && (Boolean(aiActiveStaff) || await canUseSupportAi());
   if (getCurrentPage() === "asistente-ia.html" && !canUseAi) {
     showProtectedAccessDenied("Su perfil no autoriza utilizar INSTITUVA AI.");
     return;
