@@ -54,7 +54,7 @@ export function needsPublicWeb(question){
 function isCheckPrintGuide(question){
  const normalized=question.toLocaleLowerCase("es").normalize("NFD")
   .replace(/\p{M}/gu,"").replace(/[¿?¡!.,]/g," ").replace(/\s+/g," ").trim();
- return /^(?:hola )?(?:(?:como(?: (?:puedo|hago para|se))?|quiero|necesito) )?imprimir (?:un )?cheque(?: en instituva)?(?: (?:que hago|como hago|por favor))?$/.test(normalized);
+ return /^(?:hola )?(?:(?:como(?: (?:puedo|hago para|se))?|quiero|necesito) )?imprimir (?:un )?cheque(?: en instituva)?(?: (?:que hago|como (?:le )?hago|por favor))?$/.test(normalized);
 }
 const CHECK_PRINT_GUIDE="Si tienes acceso a Finanzas, entra a Finanzas → Cheques, localiza el cheque y pulsa Imprimir en su fila. En el diálogo de impresión del navegador, selecciona la impresora y confirma. Si todavía no has creado el cheque, usa Nuevo cheque desde esa pestaña con el permiso correspondiente.";
 export function extractText(response){
