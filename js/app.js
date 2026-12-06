@@ -608,8 +608,18 @@ async function signInWithSupabase(email, password) {
   });
   const data = await response.json();
   if (!response.ok) throw new Error(data.error_description || data.msg || "No se pudo entrar a Supabase.");
-  saveSupabaseSession(data);
-  return data;
+  const assigned = await passwordSetupRequest('/rest/v1/rpc/has_instituva_support_invitation', data, {
+    method: 'POST', body: '{}'
+  });
+  let session = data;
+  if (assigned === true) {
+    const { verifySupportFactor } = await import('./services/support-mfa.mjs');
+    const authRequest = (path, body) => passwordSetupRequest('/auth/v1' + path, data,
+      body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) });
+    session = await verifySupportFactor(data, authRequest);
+  }
+  saveSupabaseSession(session);
+  return session;
 }
 
 const sensitiveUnlockMemory = new Map();
