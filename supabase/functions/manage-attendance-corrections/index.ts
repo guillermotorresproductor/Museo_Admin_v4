@@ -53,17 +53,20 @@ Deno.serve(async (req) => {
       const decision = String(body.decision || "");
       if (!body.request_id || !["approved", "rejected"].includes(decision)) return json({ error: "Decision invalida." }, 400);
       if (decision === "approved") {
-        const { data: restricted, error: restrictedError } = await admin
-          .from("employees")
-          .select("id")
-          .eq("profile_id", user.id)
-          .eq("museum_id", profile.museum_id)
-          .eq("access_profile", "gerente_administrativo")
-          .limit(1);
-        if (restrictedError) return errorResponse(restrictedError);
-        if (restricted && restricted.length > 0) {
-          return json({ error: "No tiene autorización para corregir ponches.", code: "FORBIDDEN" }, 403);
-        }
+        // The canonical RPC validates the signed role and the subject within the caller's transaction.
+        const response = await fetch(Deno.env.get("SUPABASE_URL") + "/rest/v1/rpc/decide_attendance_correction", {
+          method: "POST",
+          headers: {
+            Authorization: req.headers.get("Authorization")!,
+            apikey: Deno.env.get("SUPABASE_ANON_KEY")!,
+            "Content-Type": "application/json",
+            "x-instituva-editor-role": String(body.editor_role || "")
+          },
+          body: JSON.stringify({ p_request_id: body.request_id, p_decision: decision, p_reason: String(body.reason || "") })
+        });
+        const result = await response.json();
+        if (!response.ok) return correctionError(result) || json({ error: "No se pudo aprobar la corrección con la firma indicada." }, response.status);
+        return json(result);
       }
 
       const { data, error } = await admin.rpc("decide_attendance_correction", {

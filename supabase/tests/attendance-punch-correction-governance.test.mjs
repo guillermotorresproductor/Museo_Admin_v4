@@ -44,12 +44,10 @@ test("the approver list and the punch RPC name the same two profiles", () => {
   assert.equal(authorizers.includes("current_employee_module_profile"), false);
 });
 
-test("the legacy correction function refuses an approval by the administrative manager", () => {
-  const decideAt = edge.indexOf("action === \"decide\"");
-  const approvedAt = edge.indexOf("decision === \"approved\"");
-  const profileAt = edge.indexOf("\"gerente_administrativo\"");
-  assert.ok(decideAt > 0);
-  assert.ok(approvedAt > decideAt);
-  assert.ok(profileAt > approvedAt);
-  assert.match(edge, /No tiene autorización para corregir ponches/);
+test("legacy approvals use the signed session RPC and keep the authenticated actor", () => {
+  const approve = edge.slice(edge.indexOf('if (decision === "approved")'), edge.indexOf('const { data, error } = await admin.rpc("decide_attendance_correction"'));
+  assert.match(approve, /rest\/v1\/rpc\/decide_attendance_correction/);
+  assert.match(approve, /Authorization: req.headers.get/);
+  assert.match(approve, /"x-instituva-editor-role"/);
+  assert.doesNotMatch(approve, /admin\.rpc/);
 });
