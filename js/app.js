@@ -6170,6 +6170,10 @@ function bindAttendanceHistory() {
   const message = history.querySelector("[data-history-message]");
   const body = history.querySelector("[data-history-body]");
   const statusLabel = { COMPLETA: "Completa", INCOMPLETA: "Incompleta", "SIN PONCHAR": "Sin ponchar", INCONSISTENCIA: "Inconsistencia", "EN CURSO": "En curso" };
+  const heading = history.querySelector("thead tr");
+  const periodColumns = heading.innerHTML;
+  const dayColumns = ["Empleado", "Entrada", "Salida almuerzo", "Regreso", "Salida", "Horas regulares", "Horas extra aprobadas", "Estado", "Corrección"].map((name) => `<th>${name}</th>`).join("");
+  let latestLoad = 0;
   let bounds = null;
   const hours = (minutes) => {
     const total = Math.max(0, Math.round(Number(minutes) || 0));
@@ -6188,14 +6192,14 @@ function bindAttendanceHistory() {
   const exclusionMotives = [["", "Seleccione un motivo"], ["system_test", "Prueba del sistema"], ["duplicate_punch", "Ponche duplicado"], ["mistaken_punch", "Ponche realizado por error"], ["incorrect_admin_record", "Registro administrativo incorrecto"], ["other", "Otro"]];
   const punchTime = (value) => value ? new Intl.DateTimeFormat("en-GB", { timeZone: "America/Puerto_Rico", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(value)) : "";
   const shownTime = (value, excluded) => `${clock(value)}${value && excluded ? ` <span class="attendance-excluded">${excludedMark}</span>` : ""}`;
-  const renderDays = (days, employeeId) => days.map((day) => {
+  const renderDays = (days, employeeId, employeeLabel) => days.map((day) => {
     const shiftButton = canExclude && day.shift_id
       ? `<button class="button secondary" type="button" data-shift-exclusion data-shift="${safeHtml(day.shift_id)}" data-action="${day.shift_excluded ? "restore" : "exclude"}">${day.shift_excluded ? "Restaurar jornada" : "Excluir jornada"}</button>`
       : "";
     const status = day.shift_excluded
       ? `<span class="attendance-excluded">${excludedMark}</span>${day.status === "INCONSISTENCIA" ? " · Inconsistencia" : ""}`
       : `${safeHtml(statusLabel[day.status] || day.status)}${day.late ? " · Tardanza" : ""}`;
-    return `<tr><td>${safeHtml(day.shift_date)}</td><td>${shownTime(day.clock_in, day.clock_in_excluded)}</td><td>${shownTime(day.lunch_out, day.lunch_out_excluded)}</td><td>${shownTime(day.lunch_in, day.lunch_in_excluded)}</td><td>${shownTime(day.clock_out, day.clock_out_excluded)}</td><td>${hours(day.regular_minutes)}</td><td>${hours(day.approved_overtime_minutes)}</td><td>${status}</td><td>${day.corrected ? "Corregido" : "—"}${canCorrect || canExclude ? ` <button class="button secondary" type="button" data-punch-edit data-employee="${safeHtml(employeeId)}" data-date="${safeHtml(day.shift_date)}">Revisar / Editar ponches</button>` : ""}${day.corrected ? ` <button class="button secondary" type="button" data-punch-history data-employee="${safeHtml(employeeId)}" data-date="${safeHtml(day.shift_date)}">Ver historial</button>` : ""} ${shiftButton}</td></tr>`;
+    return `<tr><td>${employeeLabel ?? safeHtml(day.shift_date)}</td><td>${shownTime(day.clock_in, day.clock_in_excluded)}</td><td>${shownTime(day.lunch_out, day.lunch_out_excluded)}</td><td>${shownTime(day.lunch_in, day.lunch_in_excluded)}</td><td>${shownTime(day.clock_out, day.clock_out_excluded)}</td><td>${hours(day.regular_minutes)}</td><td>${hours(day.approved_overtime_minutes)}</td><td>${status}</td><td>${day.corrected ? "Corregido" : "—"}${canCorrect || canExclude ? ` <button class="button secondary" type="button" data-punch-edit data-employee="${safeHtml(employeeId)}" data-date="${safeHtml(day.shift_date)}">Revisar / Editar ponches</button>` : ""}${day.corrected ? ` <button class="button secondary" type="button" data-punch-history data-employee="${safeHtml(employeeId)}" data-date="${safeHtml(day.shift_date)}">Ver historial</button>` : ""} ${shiftButton}</td></tr>`;
   }).join("");
   const render = (payload, statusById, includeFormer) => {
     const rows = Array.isArray(payload?.employees) ? payload.employees : [];
@@ -6206,7 +6210,11 @@ function bindAttendanceHistory() {
       const label = status === "activo" || status === "active" ? "Activo" : status ? "Exempleado" : "Estado no disponible";
       return `${name} <span class="status-badge">${label}</span>`;
     };
-    body.innerHTML = rows.length ? rows.map((row) => `<tr data-history-employee="${safeHtml(row.employee_id)}"><td><strong>${personLabel(row)}</strong></td><td>${row.scheduled_days}</td><td>${row.days_with_punches}</td><td>${hours(row.regular_minutes)}</td><td>${hours(row.approved_overtime_minutes)}</td><td>${row.late_days}</td><td>${row.incident_days}</td><td>${row.corrected_days}</td><td><button class="button secondary" type="button" data-history-open>Ver días</button></td></tr><tr hidden data-history-detail="${safeHtml(row.employee_id)}"><td colspan="9"><table class="data-table"><thead><tr><th>Fecha</th><th>Entrada</th><th>Salida almuerzo</th><th>Regreso</th><th>Salida</th><th>Horas regulares</th><th>Horas extra aprobadas</th><th>Estado</th><th>Corrección</th></tr></thead><tbody>${renderDays(row.days || [], row.employee_id)}</tbody></table></td></tr>`).join("") : `<tr><td colspan="9">No hay turnos programados en este período.</td></tr>`;
+    if (period.value === "day") {
+      body.innerHTML = rows.map((row) => renderDays(row.days || [], row.employee_id, personLabel(row))).join("") || '<tr><td colspan="9">No hay jornadas registradas para esta fecha.</td></tr>';
+    } else {
+      body.innerHTML = rows.length ? rows.map((row) => `<tr data-history-employee="${safeHtml(row.employee_id)}"><td><strong>${personLabel(row)}</strong></td><td>${row.scheduled_days}</td><td>${row.days_with_punches}</td><td>${hours(row.regular_minutes)}</td><td>${hours(row.approved_overtime_minutes)}</td><td>${row.late_days}</td><td>${row.incident_days}</td><td>${row.corrected_days}</td><td><button class="button secondary" type="button" data-history-open>Ver días</button></td></tr><tr hidden data-history-detail="${safeHtml(row.employee_id)}"><td colspan="9"><table class="data-table"><thead><tr><th>Fecha</th><th>Entrada</th><th>Salida almuerzo</th><th>Regreso</th><th>Salida</th><th>Horas regulares</th><th>Horas extra aprobadas</th><th>Estado</th><th>Corrección</th></tr></thead><tbody>${renderDays(row.days || [], row.employee_id)}</tbody></table></td></tr>`).join("") : `<tr><td colspan="9">No hay turnos programados en este período.</td></tr>`;
+    }
     body.querySelectorAll("[data-history-open]").forEach((button) => {
       button.addEventListener("click", () => {
         const id = button.closest("[data-history-employee]").dataset.historyEmployee;
@@ -6355,15 +6363,26 @@ function bindAttendanceHistory() {
     }
   };
   const load = async () => {
+    const request = ++latestLoad;
     const kind = period.value;
     const daily = kind === "day";
-    today.hidden = !daily;
-    history.hidden = daily;
+    const showToday = daily && anchor.value === puertoRicoToday() && includeFormerInput?.value !== "1";
+    today.hidden = !showToday;
+    history.hidden = showToday;
+    editor.hidden = true;
+    heading.innerHTML = daily ? dayColumns : periodColumns;
+    body.innerHTML = "";
+    message.textContent = "";
+    message.className = "form-message";
     nav.hidden = daily || kind === "custom";
     root.querySelector("[data-period-anchor]").hidden = kind === "custom";
     root.querySelectorAll("[data-period-custom]").forEach((field) => { field.hidden = kind !== "custom"; });
-    if (daily) {
+    if (showToday) {
       label.textContent = "Hoy";
+      return;
+    }
+    if (daily && !anchor.value) {
+      label.textContent = "Seleccione una fecha.";
       return;
     }
     if (!hasPermission("attendance.history.read")) {
@@ -6385,6 +6404,7 @@ function bindAttendanceHistory() {
     const includeFormer = includeFormerInput?.value === "1";
     try {
       const history = await fetchAttendanceHistory(bounds.from, bounds.to, includeFormer);
+      if (request !== latestLoad) return;
       let statusById = new Map();
       if (includeFormer) {
         try {
@@ -6393,6 +6413,7 @@ function bindAttendanceHistory() {
           const people = await supabaseGet(`/rest/v1/employees?select=id,status&museum_id=eq.${encodeURIComponent(museumId)}`);
           statusById = new Map((Array.isArray(people) ? people : []).map((person) => [person.id, person.status]));
         } catch (error) {
+          if (request !== latestLoad) return;
           console.error("Historial de asistencia:", error);
           message.textContent = "Historial actualizado. No se pudo distinguir activos de exempleados.";
           message.className = "form-message error";
@@ -6400,10 +6421,12 @@ function bindAttendanceHistory() {
           return;
         }
       }
+      if (request !== latestLoad) return;
       render(history, statusById, includeFormer);
       message.textContent = includeFormer ? "Historial actualizado, con empleados activos y exempleados." : "Historial actualizado.";
       message.className = "form-message success";
     } catch (error) {
+      if (request !== latestLoad) return;
       const text = String(error?.message || "");
       console.error("Historial de asistencia:", text);
       body.innerHTML = `<tr><td colspan="9">No se pudo consultar el historial.</td></tr>`;
