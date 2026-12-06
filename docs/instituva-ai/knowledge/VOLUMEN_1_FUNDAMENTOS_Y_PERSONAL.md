@@ -110,6 +110,10 @@ Se consideran **dos variantes declaradas de la ubicación del mismo museo**, no 
 
 ---
 
+## 1.6 Teléfono institucional del Museo de la Música de Puerto Rico
+
+- **Teléfono del museo:** 1-787-347-8200. Número confirmado por la Dirección Ejecutiva.
+
 # 2. GOBERNANZA GLOBAL E INSTRUCCIONES DE SEGURIDAD [SEG]
 
 ## 2.1 Aislamiento institucional
