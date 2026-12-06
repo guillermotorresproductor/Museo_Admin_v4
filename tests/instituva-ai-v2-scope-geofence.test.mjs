@@ -62,7 +62,8 @@ test("geofence returns inside/outside/unknown without raw coordinates",async()=>
  assert.equal(r.events[0].geofence_status,"dentro");
  assert.equal(r.events[1].geofence_status,"sin_evidencia_suficiente");
  assert.ok(!JSON.stringify(r).includes("latitude"));
- await assert.rejects(readGeofence({employee_id:employee,from:"2026-12-03T04:00:00Z",until:"2026-12-04T04:00:00Z"},{...actor,role:"gerente_administrativo"},client),/FORBIDDEN/);
+ const managerResult=await readGeofence({employee_id:employee,from:"2026-12-03T04:00:00Z",until:"2026-12-04T04:00:00Z"},{...actor,role:"gerente_administrativo"},client);
+ assert.deepEqual(managerResult,r);
 });
 test("model may chain identity and geofence verdict without modifying records",async()=>{
  const records=[];

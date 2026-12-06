@@ -72,8 +72,7 @@ Deno.serve(async(req:Request)=>{
     year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
   const find=(key:string)=>localParts.find(v=>v.type===key)?.value||"";
   const localDate=find("year")+"-"+find("month")+"-"+find("day");
-  const prompt=String(data.question||"")+
-    "\nContexto temporal: hoy es "+localDate+" en Puerto Rico. "+
+  const requestContext="Contexto temporal: hoy es "+localDate+" en Puerto Rico. "+
     "Respeta el calendario lunes-domingo y la zona America/Puerto_Rico."+
     (hints.length?"\nDatos suministrados en el formulario: "+hints.join("; "):"");
   const apiKey=Deno.env.get("OPENAI_API_KEY")||"";
@@ -84,7 +83,7 @@ Deno.serve(async(req:Request)=>{
   const memoryKey=btoa(String.fromCharCode(...new Uint8Array(hash)))
     .replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
   const answer=await answerQuestion({
-   question:prompt,
+   question:typeof data.question==="string"?data.question:"",requestContext,
    historyToken:typeof token==="string"?token:null,actor,client,reader,
    apiKey,
    memoryKey

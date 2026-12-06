@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {verifyActor,assertCatalogAccess} from "../supabase/functions/instituva-ai-v2/catalog.mjs";
 import {parseQueries,readRecords,readRepository} from "../supabase/functions/instituva-ai-v2/gateway.mjs";
 import {readMemory,sealMemory} from "../supabase/functions/instituva-ai-v2/memory.mjs";
+import {createRpcReader} from "../supabase/functions/instituva-ai-v2/reader.mjs";
 import {answerQuestion} from "../supabase/functions/instituva-ai-v2/agent.mjs";
 
 const museo="11111111-1111-4111-8111-111111111111";
@@ -54,13 +55,13 @@ test("validación de usuario activo y mismo museo",()=>{
  assert.throws(()=>verifyActor(profile,{...staff,museum_id:"otro"},user),/FORBIDDEN/);
  assert.throws(()=>verifyActor(profile,{...staff,status:"inactivo"},user),/FORBIDDEN/);
 });
-test("solo Administrador y Director acceden a datos sensibles",()=>{
- for(const table of ["employees","attendance_events","finance_records","finance_checks","inventory_items","employee_compensation"]){
-  assert.throws(()=>assertCatalogAccess(table,manager),/FORBIDDEN/);
-  assert.ok(assertCatalogAccess(table,admin));
+test("los cuatro perfiles del chat comparten el catálogo de lectura",()=>{
+ for(const role of ["administrador_general","director_ejecutivo","gerente_administrativo","gerente_museografica"]){
+  for(const table of ["employees","attendance_events","finance_records","finance_checks","inventory_items","employee_compensation","collection_items"]){
+   assert.ok(assertCatalogAccess(table,{...admin,role}));
+  }
  }
- assert.throws(()=>assertCatalogAccess("collection_items",manager),/FORBIDDEN/);
- assert.ok(assertCatalogAccess("collection_items",admin));
+ assert.throws(()=>assertCatalogAccess("finance_checks",{...admin,role:"tecnico"}),/FORBIDDEN/);
 });
 test("prohíbe tablas, columnas, límites y agregados no permitidos",()=>{
  assert.throws(()=>parseQueries(query("audit_logs"),admin),/FORBIDDEN/);
@@ -98,11 +99,6 @@ test("lectura directiva autorizada usa lector protegido, no la RLS limitada al e
  assert.equal(callerLog.reads.length,0);
  assert.equal(readerLog.reads.length,1);
  assert.ok(readerLog.reads[0].filters.some(([key,op,value])=>key==="museum_id"&&value===museo));
-});
-test("deniega lecturas si RPC rechaza permiso",async()=>{
- const {client,log}=fakeClient({},false);
- await assert.rejects(readRecords(query("calendar_events"),admin,client),/FORBIDDEN/);
- assert.equal(log.reads.length,0);
 });
 test("conteo distinct con ámbito de museo, no cuenta otra institución",async()=>{
  const rows=[
@@ -235,4 +231,60 @@ test("el modelo puede consultar conocimiento y después formular respuesta corta
  assert.equal(response.answer,"El presupuesto es una proyección; una factura no prueba un pago.");
  assert.ok(response.sources[0].includes("knowledge:7"));
  assert.equal(response.actions_executed,false);
+});
+
+test("recupera el procedimiento de Cheques para una pregunta y su seguimiento",async()=>{
+ const {client,log}=fakeClient({},false);
+ const bytes=crypto.getRandomValues(new Uint8Array(32));
+ const memoryKey=btoa(String.fromCharCode(...bytes)).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
+ let historyToken;
+ for(const question of ["Hola, quiero imprimir un cheque, ¿cómo le hago?","¿Y dónde le doy para sacar otra copia?"]){
+  let requests=0;
+  const modelRequest=async(_url,request)=>{
+   const body=JSON.parse(request.body);
+   if(++requests===1){
+    assert.match(body.instructions,/sección 22/);
+    if(historyToken)assert.match(body.input[0].content[0].text,/quiero imprimir un cheque/);
+    return {ok:true,json:async()=>({status:"completed",output:[{
+     type:"function_call",name:"consultar_conocimiento",call_id:"check-procedure",
+     arguments:JSON.stringify({section:22})
+    }]})};
+   }
+   const document=JSON.parse(body.input.at(-1).output);
+   assert.match(document.content,/Finanzas → Cheques/);
+   assert.match(document.content,/diálogo de impresión del navegador/);
+   assert.match(document.content,/otra copia/);
+   return {ok:true,json:async()=>({status:"completed",output:[{
+    type:"message",content:[{type:"output_text",text:"En Finanzas → Cheques, pulsa Imprimir en la fila del cheque."}]
+   }]})};
+  };
+  const result=await answerQuestion({question,historyToken,memoryKey,actor:manager,client,apiKey:"fake",
+   fetcher:async()=>assert.fail("El procedimiento está disponible localmente"),modelRequest});
+  assert.match(result.answer,/Finanzas → Cheques.*Imprimir/);
+  assert.deepEqual(result.sources,["github:Museo_Admin_v4:js/finance-checks.js"]);
+  assert.equal(result.actions_executed,false);
+  assert.equal(result.evidence.research_tools_used,1);
+  historyToken=result.conversation_context.verified_history_token;
+ }
+ assert.deepEqual(log,{reads:[],rpc:[],writes:[]});
+});
+
+test("una solicitud sobre un cheque específico conserva el control de acceso",async()=>{
+ const requests=[];
+ const client={rpc:async(name)=>{
+  requests.push(name);
+  return {error:{code:"42501"}};
+ }};
+ let calls=0;
+ const modelRequest=async()=>({ok:true,json:async()=>({
+  status:"completed",output:++calls===1?[{
+   type:"function_call",name:"consultar_registros",call_id:"check-lookup",
+   arguments:JSON.stringify(query("finance_checks"))
+  }]:[{type:"message",content:[{type:"output_text",text:"Respuesta del modelo."}]}]
+ })});
+ const result=await answerQuestion({question:"Quiero imprimir el cheque 123",
+  actor:manager,client,reader:createRpcReader(client,manager),apiKey:"fake",modelRequest});
+ assert.match(result.answer,/No tienes autorización/);
+ assert.deepEqual(requests,["instituva_ai_read"]);
+ assert.deepEqual(result.sources,[]);
 });

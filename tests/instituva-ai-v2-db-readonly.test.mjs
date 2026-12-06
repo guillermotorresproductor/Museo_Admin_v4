@@ -64,3 +64,30 @@ test("protected list reader allows only its internal museum_id field in addition
  assert.match(reader,/const columns=\[\.\.\.new Set\(\[\.\.\.q\.fields,/);
  assert.match(reader,/"museum_id"\]\)\]/);
 });
+
+test("shared chat SQL access retains tenant, account, column and notification isolation",()=>{
+ const sql=fs.readFileSync("supabase/migrations/202612060001_instituva_ai_chat_read_access.sql","utf8");
+ const guards=sql.match(/v_museum IS DISTINCT FROM public.current_user_museum_id\(\)/g);
+ assert.equal(guards?.length,2);
+ assert.match(sql,/v_museum NOT IN/);
+ assert.match(sql,/p.status IN \('activo','active'\) AND e.status='activo'/);
+ assert.match(sql,/'gerente_administrativo','gerente_museografica'/);
+ assert.match(sql,/v_resource\.allowed_columns/);
+ assert.match(sql,/recipient_user_id=%L/);
+ assert.doesNotMatch(sql,/has_permission|module_profile_allows|GRANT (?:INSERT|UPDATE|DELETE)/);
+});
+
+test("manager reads approved museum finance records through the protected RPC",async()=>{
+ const manager={...actor,role:"gerente_museografica"};
+ const requests=[];
+ const client={rpc:async(name,args)=>{
+  requests.push({name,table:args.p_request.table});
+  return {data:{rows:[{id:"test-check",amount:7,museum_id:manager.museumId}]},error:null};
+ }};
+ const {readRecords}=await import("../supabase/functions/instituva-ai-v2/gateway.mjs");
+ const result=await readRecords({queries:[{
+  table:"finance_checks",operation:"list",fields:["amount"],limit:1
+ }]},manager,client,createRpcReader(client,manager));
+ assert.deepEqual(result.results[0].rows,[{amount:7}]);
+ assert.deepEqual(requests,[{name:"instituva_ai_read",table:"finance_checks"}]);
+});

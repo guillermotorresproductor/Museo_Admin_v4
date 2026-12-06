@@ -38,20 +38,13 @@ const build=(client,query,museumId,columns,head=false)=>{
   for(const f of query.filters)request=request[f.operator](f.column,f.value);
   return request;
 };
-async function permitted(client,spec){
-  const p=await client.rpc("has_permission",{requested_permission:spec.permission});
-  if(p.error||p.data!==true)return false;
-  if(!spec.module)return true;
-  const m=await client.rpc("module_profile_allows",{module_code:spec.module});
-  return !m.error&&m.data===true;
-}
 export async function readRecords(arg,actor,client,reader=client){
   const queries=parseQueries(arg,actor);
   const results=[];
   for(const q of queries){
-    if(!await permitted(client,q.spec))throw Error("FORBIDDEN");
     if(q.operation==="count"){
       const r=await build(reader,q,actor.museumId,"id",true);
+      if(r.error?.code==="42501")throw Error("FORBIDDEN");
       if(r.error||!Number.isInteger(r.count))throw Error("QUERY_FAILED");
       results.push({table:q.table,operation:q.operation,count:r.count,source:"supabase:"+q.table});
       continue;
@@ -63,6 +56,7 @@ export async function readRecords(arg,actor,client,reader=client){
     for(let start=0;start<cap;start+=100){
       const end=Math.min(cap-1,start+99);
       const response=await build(reader,q,actor.museumId,columns.join(",")).order("id",{ascending:true}).range(start,end);
+      if(response.error?.code==="42501")throw Error("FORBIDDEN");
       if(response.error||!Array.isArray(response.data))throw Error("QUERY_FAILED");
       if(response.data.some(x=>x.museum_id!==actor.museumId))throw Error("FORBIDDEN");
       rows.push(...response.data);
@@ -93,6 +87,20 @@ const KB_REPO="Museo_Admin_v4";
 const KB_REF=globalThis.Deno?.env?.get("SUPABASE_URL")==="https://kfokfjngozgcwjpzxcsu.supabase.co"
   ?"main":"feat/instituva-ai-agent-v2-readonly-20261203";
 const KB_DOCS=["VOLUMEN_1_FUNDAMENTOS_Y_PERSONAL.md","VOLUMEN_2_OPERACION_FINANZAS_Y_PATRIMONIO.md","VOLUMEN_3_GOBERNANZA_Y_LECCIONES.md"];
+// Operator procedure verified against the Cheques interface. Bundled with the
+// function so the model can retrieve it even when GitHub is unavailable.
+const CHECKS_PROCEDURE = {
+  title: "Cheques: abrir, crear, emitir, imprimir, reimprimir y sacar un listado",
+  content: [
+    "Ubicación: Finanzas → Cheques.",
+    "Si el cheque ya existe, localízalo en el listado y pulsa Imprimir en su fila. También puedes pulsar Ver y usar Imprimir desde el detalle.",
+    "La aplicación abre una vista previa en una ventana aparte. La vista previa abre el diálogo de impresión del navegador. Selecciona la impresora y confirma. Si no se abre, revisa si el navegador bloqueó la ventana emergente.",
+    "Para sacar otra copia de un cheque existente, vuelve a abrir su vista de impresión. Imprimir por sí solo no emite, anula, registra un pago ni cambia el estado.",
+    "Si aún no existe y tu acceso al módulo lo permite, pulsa Nuevo cheque y elige Nómina o Gasto. Para Gasto, elige gasto directo o pago de factura. Completa el formulario y utiliza Guardar borrador o Emitir según corresponda. Emitir es una acción distinta de imprimir.",
+    "Para un listado, usa Imprimir listado de cheques emitidos, aplica los filtros de fecha, tipo o número que necesites y pulsa Imprimir listado. El listado excluye borradores y anulados."
+  ].join("\n"),
+  source: "github:Museo_Admin_v4:js/finance-checks.js"
+};
 export const KNOWLEDGE_TOC=Object.freeze([
 "0: cómo interpretar, fuentes y evidencia",
 "1: visión, identidad del producto, entornos",
@@ -115,12 +123,16 @@ export const KNOWLEDGE_TOC=Object.freeze([
 "18: estado de los componentes",
 "19: errores y decisiones que no deben repetirse",
 "20: índice de referencias verificables",
-"21: actualización supervisada del conocimiento"
+"21: actualización supervisada del conocimiento",
+"22: "+CHECKS_PROCEDURE.title
 ]);
 export async function readKnowledge(input,actor,fetcher=fetch){
   if(!allowedObject(input)||!Number.isSafeInteger(input.section)||
-     input.section<0||input.section>21)throw Error("INVALID_QUERY");
+     input.section<0||input.section>=KNOWLEDGE_TOC.length)throw Error("INVALID_QUERY");
   const n=input.section;
+  if(n===22)return {status:"ok",section:n,...CHECKS_PROCEDURE,complete:true,
+    reviewed_state:"operator_procedure"};
+
   const volume=n<=5?KB_DOCS[0]:n<=11?KB_DOCS[1]:KB_DOCS[2];
   const url="https://api.github.com/repos/"+KB_OWNER+"/"+KB_REPO+
     "/contents/docs/instituva-ai/knowledge/"+encodeURIComponent(volume)+
