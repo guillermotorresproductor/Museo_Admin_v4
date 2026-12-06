@@ -1023,7 +1023,16 @@ function employeeDisplayName(employee) {
   return employee.nombreCompleto || `${employee.nombre || ""} ${employee.apellidos || ""}`.trim();
 }
 
+function isSupportAccountDisplay() {
+  return Boolean(getSupabaseSession()?.user?.id) &&
+    localStorage.getItem(currentAccessLevelKey) === "Soporte Técnico INSTITUVA";
+}
+
 function updateCurrentUserFromEmployeeCache() {
+  if (isSupportAccountDisplay()) {
+    localStorage.removeItem(currentUserPhotoKey);
+    return;
+  }
   const userName = localStorage.getItem(currentUserKey);
   const sessionEmail = getSupabaseSession()?.user?.email || "";
   if (!userName && !sessionEmail) return;
@@ -1390,7 +1399,7 @@ function resolvePageMeta() {
   const currentPage = getCurrentPage();
   const meta = appPages[currentPage] || appPages["dashboard.html"];
   if (currentPage === "dashboard.html" || currentPage === "index.html") {
-    const loggedUser = localStorage.getItem(currentUserKey);
+    const loggedUser = isSupportAccountDisplay() ? "INSTITUVA IT" : localStorage.getItem(currentUserKey);
     return {
       ...meta,
       subtitle: loggedUser ? `Bienvenido, ${loggedUser}` : "Panel principal del sistema."
@@ -1514,8 +1523,9 @@ function renderHeader() {
   if (!header) return;
 
   const meta = resolvePageMeta();
-  const loggedUser = localStorage.getItem(currentUserKey);
-  const loggedUserPhoto = localStorage.getItem(currentUserPhotoKey);
+  const supportAccount = isSupportAccountDisplay();
+  const loggedUser = supportAccount ? "INSTITUVA IT" : localStorage.getItem(currentUserKey);
+  const loggedUserPhoto = supportAccount ? "assets/brand/instituva-ai-symbol.svg" : localStorage.getItem(currentUserPhotoKey);
   const accountLabel = loggedUser || "Entrar a mi cuenta";
   const accountVisual = loggedUserPhoto
     ? `<img class="account-photo" src="${loggedUserPhoto}" alt="Foto de ${safeHtml(accountLabel)}">`
