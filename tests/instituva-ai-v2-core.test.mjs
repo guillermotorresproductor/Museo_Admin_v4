@@ -236,7 +236,7 @@ test("el modelo puede consultar conocimiento y después formular respuesta corta
 test("orienta sobre impresión de cheques sin consultar datos financieros",async()=>{
  const {client,log}=fakeClient({},false);
  for(const role of ["director_ejecutivo","gerente_administrativo"]){
-  for(const question of ["Hola! Quiero imprimir un cheque, que hago?","¿Cómo puedo imprimir un cheque en INSTITUVA?"]){
+  for(const question of ["Hola! Quiero imprimir un cheque, que hago?","Hola, quiero imprimir un cheque, ¿cómo le hago?","¿Cómo puedo imprimir un cheque en INSTITUVA?"]){
    const result=await answerQuestion({question,actor:{...admin,role},client,apiKey:"fake",
     requestContext:"Contexto temporal: hoy en Puerto Rico",
     modelRequest:async()=>assert.fail("La guía de impresión no requiere el modelo")});
