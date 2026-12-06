@@ -236,3 +236,34 @@ test("el modelo puede consultar conocimiento y después formular respuesta corta
  assert.ok(response.sources[0].includes("knowledge:7"));
  assert.equal(response.actions_executed,false);
 });
+
+test("orienta sobre impresión de cheques sin consultar datos financieros",async()=>{
+ const {client,log}=fakeClient({},false);
+ for(const role of ["director_ejecutivo","gerente_administrativo"]){
+  for(const question of ["Hola! Quiero imprimir un cheque, que hago?","¿Cómo puedo imprimir un cheque en INSTITUVA?"]){
+   const result=await answerQuestion({question,actor:{...admin,role},client,apiKey:"fake",
+    modelRequest:async()=>assert.fail("La guía de impresión no requiere el modelo")});
+   assert.match(result.answer,/Finanzas → Cheques.*Imprimir.*impresora/);
+   assert.equal(result.actions_executed,false);
+   assert.equal(result.evidence.research_tools_used,0);
+  }
+ }
+ assert.deepEqual(log,{reads:[],rpc:[],writes:[]});
+});
+
+test("una solicitud sobre un cheque específico conserva el control de acceso",async()=>{
+ const {client,log}=fakeClient({},false);
+ let calls=0;
+ const modelRequest=async()=>({ok:true,json:async()=>({
+  status:"completed",output:++calls===1?[{
+   type:"function_call",name:"consultar_registros",call_id:"check-lookup",
+   arguments:JSON.stringify(query("finance_checks"))
+  }]:[{type:"message",content:[{type:"output_text",text:"Respuesta del modelo."}]}]
+ })});
+ const result=await answerQuestion({question:"Quiero imprimir el cheque 123",
+  actor:admin,client,apiKey:"fake",modelRequest});
+ assert.match(result.answer,/No tienes autorización/);
+ assert.equal(log.rpc.length,1);
+ assert.deepEqual(log.reads,[]);
+ assert.deepEqual(result.sources,[]);
+});
