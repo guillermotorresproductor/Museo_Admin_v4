@@ -788,7 +788,7 @@ async function validateSupabasePasswordSetupSession(session, type) {
   if (type === "invite" && !user.invited_at) throw passwordSetupError("invalid_link");
   if (session.user?.id && session.user.id !== user.id) throw passwordSetupError("wrong_account");
   const profiles = await passwordSetupRequest(`/rest/v1/profiles?select=id,museum_id,email,role,status&id=eq.${encodeURIComponent(user.id)}&limit=2`, session);
-  if (profiles.length === 0) {
+  if (profiles.length === 0 || (profiles.length === 1 && profiles[0].role === 'instituva_support')) {
     const assigned = await passwordSetupRequest("/rest/v1/rpc/has_instituva_support_invitation", session, {
       method: "POST", body: "{}"
     });
