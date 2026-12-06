@@ -800,8 +800,13 @@ function bindSensitiveModuleGate({
 async function fetchSupabaseProfile() {
   const session = getSupabaseSession();
   if (!session?.user?.id) return null;
-const data = await supabaseGet(`/rest/v1/profiles?select=*&id=eq.${encodeURIComponent(session.user.id)}&limit=1`);
-  return data[0] || null;
+  const data = await supabaseGet(`/rest/v1/profiles?select=*&id=eq.${encodeURIComponent(session.user.id)}&limit=1`);
+  if (!data.length || data[0].role === 'instituva_support') {
+    return passwordSetupRequest('/rest/v1/rpc/current_support_context', session, {
+      method: 'POST', body: '{}'
+    });
+  }
+  return data[0];
 }
 
 async function currentMuseumContext() {
@@ -1976,7 +1981,7 @@ function bindLoginDemo() {
         const session = await signInWithSupabase(username, password);
         const profile = await fetchSupabaseProfile();
         localStorage.setItem(currentUserKey, profile?.full_name || session.user.email || username);
-        localStorage.setItem(currentAccessLevelKey, profile?.role === "administrador" ? "Administrador" : profile?.role === "ejecutivo" ? "Ejecutivo" : "Empleado");
+        localStorage.setItem(currentAccessLevelKey, profile?.role === "instituva_support" ? "Soporte Técnico INSTITUVA" : profile?.role === "administrador" ? "Administrador" : profile?.role === "ejecutivo" ? "Ejecutivo" : "Empleado");
         localStorage.removeItem(currentUserPhotoKey);
         await refreshCurrentPermissions();
         window.location.href = resolvePostLoginDestination();
