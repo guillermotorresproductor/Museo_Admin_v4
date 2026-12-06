@@ -233,17 +233,38 @@ test("el modelo puede consultar conocimiento y después formular respuesta corta
  assert.equal(response.actions_executed,false);
 });
 
-test("orienta sobre impresión de cheques sin consultar datos financieros",async()=>{
+test("recupera el procedimiento de Cheques para una pregunta y su seguimiento",async()=>{
  const {client,log}=fakeClient({},false);
- for(const role of ["director_ejecutivo","gerente_administrativo"]){
-  for(const question of ["Hola! Quiero imprimir un cheque, que hago?","Hola, quiero imprimir un cheque, ¿cómo le hago?","¿Cómo puedo imprimir un cheque en INSTITUVA?"]){
-   const result=await answerQuestion({question,actor:{...admin,role},client,apiKey:"fake",
-    requestContext:"Contexto temporal: hoy en Puerto Rico",
-    modelRequest:async()=>assert.fail("La guía de impresión no requiere el modelo")});
-   assert.match(result.answer,/Finanzas → Cheques.*Imprimir.*impresora/);
-   assert.equal(result.actions_executed,false);
-   assert.equal(result.evidence.research_tools_used,0);
-  }
+ const bytes=crypto.getRandomValues(new Uint8Array(32));
+ const memoryKey=btoa(String.fromCharCode(...bytes)).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
+ let historyToken;
+ for(const question of ["Hola, quiero imprimir un cheque, ¿cómo le hago?","¿Y dónde le doy para sacar otra copia?"]){
+  let requests=0;
+  const modelRequest=async(_url,request)=>{
+   const body=JSON.parse(request.body);
+   if(++requests===1){
+    assert.match(body.instructions,/sección 22/);
+    if(historyToken)assert.match(body.input[0].content[0].text,/quiero imprimir un cheque/);
+    return {ok:true,json:async()=>({status:"completed",output:[{
+     type:"function_call",name:"consultar_conocimiento",call_id:"check-procedure",
+     arguments:JSON.stringify({section:22})
+    }]})};
+   }
+   const document=JSON.parse(body.input.at(-1).output);
+   assert.match(document.content,/Finanzas → Cheques/);
+   assert.match(document.content,/diálogo de impresión del navegador/);
+   assert.match(document.content,/otra copia/);
+   return {ok:true,json:async()=>({status:"completed",output:[{
+    type:"message",content:[{type:"output_text",text:"En Finanzas → Cheques, pulsa Imprimir en la fila del cheque."}]
+   }]})};
+  };
+  const result=await answerQuestion({question,historyToken,memoryKey,actor:manager,client,apiKey:"fake",
+   fetcher:async()=>assert.fail("El procedimiento está disponible localmente"),modelRequest});
+  assert.match(result.answer,/Finanzas → Cheques.*Imprimir/);
+  assert.deepEqual(result.sources,["github:Museo_Admin_v4:js/finance-checks.js"]);
+  assert.equal(result.actions_executed,false);
+  assert.equal(result.evidence.research_tools_used,1);
+  historyToken=result.conversation_context.verified_history_token;
  }
  assert.deepEqual(log,{reads:[],rpc:[],writes:[]});
 });
