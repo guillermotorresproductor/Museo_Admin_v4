@@ -7,7 +7,11 @@ test("AI-enabled app/config cache versions are consistent across major museum mo
   for(const path of paths){
     const content=fs.readFileSync(path,"utf8");
     assert.match(content,/src="js\/config\.js\?v=20261126-ai-cross-module-1"/,path);
-    assert.match(content,/src="js\/app\.js\?v=20261126-ai-cross-module-1"/,path);
+    const appScript = content.match(/src="(js\/app\.js\?[^"]+)"/);
+    assert.ok(appScript, path);
+    const params = new URL(appScript[1].replaceAll("&amp;", "&"), "https://example.test").searchParams;
+    assert.equal(params.get("v"), "20261126-ai-cross-module-1", path);
+    if (path === "finanzas.html") assert.equal(params.get("finance"), "20261207-budget-pages", path);
     assert.ok(content.includes("class=\"app-shell\""),path+" retains original page shell");
   }
 });
