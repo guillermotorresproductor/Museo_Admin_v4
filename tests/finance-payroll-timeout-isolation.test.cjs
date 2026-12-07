@@ -37,3 +37,42 @@ test("Other finance tabs remain accessible and unchanged",()=>{
  assert.match(finance,/renderFinanceChecks\(\{ canWrite: canWrite\(\) \}\)/);
  assert.match(finance,/financeApplyReconciledCheckMovements\(movementRows, reconciledCheckMovements\)/);
 });
+
+test("A timed-out Finance read can be retried within the confirmed session", async () => {
+  const vm = require("node:vm");
+  const start = finance.indexOf("    const loading = module.querySelector");
+  const end = finance.indexOf("    sensitiveGate.init();", start);
+  assert.ok(start >= 0 && end > start);
+  const elements = new Map();
+  const context = {
+    module: {
+      querySelector(key) {
+        const element = { style: {}, addEventListener(event, handler) { this[event] = handler; } };
+        elements.set(key, element);
+        return element;
+      }
+    },
+    gate: {}, loginForm: {}, loginMessage: {}, loginFallback: {},
+    isSensitiveModuleUnlocked: () => true,
+    hasPermission: () => true,
+    loadFinancePanel: async () => { throw new Error("canceling statement due to statement timeout"); },
+    bindSensitiveModuleGate(options) {
+      context.unlock = options.onUnlock;
+      return { showGate() { context.locked = true; } };
+    }
+  };
+  vm.runInNewContext(finance.slice(start, end), context);
+  await context.unlock();
+  const retry = elements.get("[data-finance-retry]");
+  const panel = elements.get("[data-finance-loaded]");
+  assert.equal(context.locked, undefined);
+  assert.equal(panel.style.display, "none");
+  assert.equal(retry.hidden, false);
+  context.loadFinancePanel = async () => {};
+  await retry.click();
+  assert.equal(panel.style.display, "");
+  assert.equal(retry.hidden, true);
+  context.hasPermission = () => false;
+  await retry.click();
+  assert.equal(context.locked, true);
+});
