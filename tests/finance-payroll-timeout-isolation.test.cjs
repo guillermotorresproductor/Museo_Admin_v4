@@ -37,3 +37,83 @@ test("Other finance tabs remain accessible and unchanged",()=>{
  assert.match(finance,/renderFinanceChecks\(\{ canWrite: canWrite\(\) \}\)/);
  assert.match(finance,/financeApplyReconciledCheckMovements\(movementRows, reconciledCheckMovements\)/);
 });
+
+for (const role of ["Administrador General", "Director Ejecutivo", "Gerente Administrativo"]) {
+ test("Finanzas conserva la navegación y permite reintentar para " + role, async () => {
+  const vm = require("node:vm");
+  const start = finance.indexOf("    const loading = module.querySelector");
+  const end = finance.indexOf("    sensitiveGate.init();", start);
+  assert.ok(start >= 0 && end > start);
+  const elements = new Map();
+  const context = {
+    module: {
+      querySelector(key) {
+        const element = { style: {}, addEventListener(event, handler) { this[event] = handler; } };
+        elements.set(key, element);
+        return element;
+      }
+    },
+    gate: {}, loginForm: {}, loginMessage: {}, loginFallback: {},
+    isSensitiveModuleUnlocked: () => true,
+    hasPermission: permission => permission === "finance.read",
+    budgetReady: false, renderPanel() {}, independentTab: () => false, canExport: () => true,
+    refreshCurrentPermissions: async () => {}, verifyFinanceProfile: async () => {}, setSyncStatus() {},
+    syncFinanceFromSupabase: async () => { throw new Error("canceling statement due to statement timeout"); },
+    bindSensitiveModuleGate(options) {
+      context.unlock = options.onUnlock;
+      return { showGate() { context.locked = true; } };
+    }
+  };
+  vm.runInNewContext(finance.slice(start, end), context);
+  let rejectQuery;
+  let started;
+  const running = new Promise(resolve => { started = resolve; });
+  context.syncFinanceFromSupabase = () => new Promise((_, reject) => { rejectQuery = reject; started(); });
+  const unlocking = context.unlock();
+  await running;
+  assert.equal(elements.get("[data-finance-loaded]").hidden, false);
+  assert.equal(elements.get("[data-finance-exports]").hidden, true);
+  assert.equal(context.budgetReady, false);
+  rejectQuery(new Error("statement timeout"));
+  await unlocking;
+  const retry = elements.get("[data-finance-retry]");
+  const panel = elements.get("[data-finance-loaded]");
+  assert.equal(context.locked, undefined);
+  assert.equal(panel.hidden, false);
+  assert.equal(retry.hidden, false);
+  context.syncFinanceFromSupabase = async () => {};
+  await retry.click();
+  assert.equal(context.budgetReady, true);
+  assert.equal(retry.hidden, true);
+  context.hasPermission = () => false;
+  await retry.click();
+  assert.equal(context.locked, true);
+});
+
+}
+
+test("Budget pagination retries the current cursor without losing or repeating records", async () => {
+  const start = finance.indexOf("    const records = [];", finance.indexOf("const syncFinanceFromSupabase"));
+  const end = finance.indexOf("    rows = rowsFromFinanceRecords", start);
+  const read = new Function("supabaseGet", "currentProfile", "financeYear",
+    "return (async () => {" + finance.slice(start, end) + "return records;})()");
+  const line = { name: "Prueba", category: "Prueba", record_type: "income", counts_in_operating_balance: true };
+  const all = Array.from({ length: 137 }, (_, n) => ({ id: n + 1, finance_budget_lines: line }));
+  let retried = false;
+  const mock = async path => {
+    const params = new URL(path, "https://example.test").searchParams;
+    const cursor = Number((params.get("id") || "gt.0").slice(3));
+    const limit = Number(params.get("limit"));
+    if (cursor && limit === 64 && !retried) {
+      retried = true;
+      throw Error("statement timeout");
+    }
+    return all.filter(row => row.id > cursor).slice(0, limit);
+  };
+  const result = await read(mock, { museum_id: "test" }, 2026);
+  assert.ok(retried);
+  assert.deepEqual(result.map(row => row.id), all.map(row => row.id));
+  let calls = 0;
+  await assert.rejects(read(async () => { calls++; throw Error("statement timeout"); }, { museum_id: "test" }, 2026));
+  assert.equal(calls, 4);
+});
