@@ -4253,3 +4253,16 @@ body:has(.employee-portal.is-executive){overflow-x:hidden}
 .field input.us-time-value,
 .portal-correction-form input.us-time-value,
 input.us-time-value{position:absolute !important;width:1px !important;height:1px !important;min-height:0 !important;padding:0 !important;margin:-1px !important;overflow:hidden !important;clip:rect(0,0,0,0) !important;clip-path:inset(50%) !important;white-space:nowrap !important;border:0 !important}
+
+.attendance-brief-day + .attendance-brief-day {
+  margin-top: 20px;
+  border-top: 1px solid #a8afb8;
+  padding-top: 16px;
+}
+.attendance-brief-day h3 {
+  margin: 0 0 12px;
+  font-size: 1.1rem;
+}
+.attendance-brief-day h3::first-letter { text-transform: uppercase; }
+.attendance-brief-day article + article { margin-top: 14px; }
+.attendance-brief-day article p { margin: 4px 0; }

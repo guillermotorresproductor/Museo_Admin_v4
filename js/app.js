@@ -8462,25 +8462,54 @@ async function renderAttendanceMorningBrief(employee) {
     const rows = await supabasePost("/rest/v1/rpc/open_attendance_morning_brief", {});
     void refreshLimits();
     target.replaceChildren();
-    if (!rows.length) target.textContent = "Sin discrepancias pendientes.";
-    for (const row of rows) {
-      const article = document.createElement("article");
-      const name = document.createElement("strong");
-      name.textContent = row.employee + " · " + row.day;
-      const detail = document.createElement("p");
-      detail.textContent = (row.pending ? "Revisar · " : "Resuelto · ") + row.details;
-      const link = document.createElement("a");
-      link.textContent = "Ver con INSTITUVA AI";
-      link.href = "asistente-ia.html?context=asistencia";
-      link.addEventListener("click", () => {
-        // The case stays in this authenticated tab, outside the URL and access logs.
-        sessionStorage.setItem("attendance-ai-case", JSON.stringify({
-          user: getSupabaseSession()?.user?.id, employee: row.employee, day: row.day
-        }));
-      });
-      article.append(name, detail, link);
-      target.append(article);
+    const week = attendancePeriodBounds("week", puertoRicoToday());
+    const shortDate = new Intl.DateTimeFormat("es-PR", { day: "numeric", month: "short", timeZone: "UTC" });
+    const label = iso => shortDate.format(new Date(iso + "T00:00:00Z"));
+    section.querySelector("[data-brief-period]").textContent = `Semana del ${label(week.from)} al ${label(week.to)}`;
+    const more = section.querySelector("[data-brief-more]");
+    const ordered = rows.filter(row => row.day <= week.to).sort((a, b) => b.day.localeCompare(a.day));
+    const dayLabel = new Intl.DateTimeFormat("es-PR", { dateStyle: "full", timeZone: "UTC" });
+    let index = 0;
+    function appendWeek(from) {
+      let daySection;
+      let previousDay;
+      while (index < ordered.length && ordered[index].day >= from) {
+        const row = ordered[index++];
+        if (row.day !== previousDay) {
+          daySection = document.createElement("section");
+          daySection.className = "attendance-brief-day";
+          const heading = document.createElement("h3");
+          heading.textContent = dayLabel.format(new Date(row.day + "T00:00:00Z"));
+          daySection.append(heading);
+          target.append(daySection);
+          previousDay = row.day;
+        }
+        const article = document.createElement("article");
+        const name = document.createElement("strong");
+        name.textContent = row.employee;
+        const detail = document.createElement("p");
+        detail.textContent = (row.pending ? "Revisar · " : "Resuelto · ") + row.details;
+        const link = document.createElement("a");
+        link.textContent = "Ver con INSTITUVA AI";
+        link.href = "asistente-ia.html?context=asistencia";
+        link.addEventListener("click", () => {
+          // The case stays in this authenticated tab, outside the URL and access logs.
+          sessionStorage.setItem("attendance-ai-case", JSON.stringify({
+            user: getSupabaseSession()?.user?.id, employee: row.employee, day: row.day
+          }));
+        });
+        article.append(name, detail, link);
+        daySection.append(article);
+      }
+      more.hidden = index >= ordered.length;
     }
+    appendWeek(week.from);
+    if (!index) target.textContent = "Sin incidencias en el resumen de esta semana.";
+    more.onclick = () => {
+      if (index >= ordered.length) return;
+      const previous = attendancePeriodBounds("week", ordered[index].day);
+      appendWeek(previous.from);
+    };
   } catch {
     target.textContent = "No se pudo cargar el resumen de Asistencia.";
   }
@@ -8500,6 +8529,18 @@ async function bindEmployeePortal() {
     const account = document.querySelector("[data-portal-account]");
     if (account) account.textContent = "No se pudo confirmar un vínculo único de empleado.";
     return;
+  }
+  if (employee?.accessProfile === "administrador_general") {
+    const brief = document.querySelector("[data-morning-brief]");
+    const staff = document.querySelector('[aria-labelledby="executive-staff-title"]');
+    const welcome = document.querySelector(".portal-welcome");
+    if (brief && staff && welcome) {
+      welcome.after(brief);
+      if (hasPermission("attendance.today.read")) {
+        brief.before(staff);
+        void renderExecutiveAttendance(fetchSupabaseEmployees());
+      }
+    }
   }
   await renderAttendanceMorningBrief(employee);
   if (employee?.accessProfile === "director_ejecutivo") {

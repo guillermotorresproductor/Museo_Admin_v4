@@ -14,6 +14,8 @@ async function bindAdministrativeSpace(profile, employee) {
   staff.querySelector("h2").textContent = "Asistencia";
   clock.querySelector(".portal-kicker").textContent = "Ponchar";
   welcome.after(clock, staff, directory, calendar, leave);
+  const brief = executive.querySelector("[data-morning-brief]");
+  if (brief) staff.after(brief);
   leave.hidden = false;
   document.querySelector("[data-portal-account]")?.closest(".portal-section")?.setAttribute("hidden", "");
   document.querySelector("[data-my-shifts]")?.setAttribute("hidden", "");
