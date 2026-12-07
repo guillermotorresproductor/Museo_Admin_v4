@@ -38,7 +38,8 @@ test("Other finance tabs remain accessible and unchanged",()=>{
  assert.match(finance,/financeApplyReconciledCheckMovements\(movementRows, reconciledCheckMovements\)/);
 });
 
-test("A timed-out Finance read can be retried within the confirmed session", async () => {
+for (const role of ["Administrador General", "Director Ejecutivo", "Gerente Administrativo"]) {
+ test("Finanzas conserva la navegación y permite reintentar para " + role, async () => {
   const vm = require("node:vm");
   const start = finance.indexOf("    const loading = module.querySelector");
   const end = finance.indexOf("    sensitiveGate.init();", start);
@@ -54,28 +55,42 @@ test("A timed-out Finance read can be retried within the confirmed session", asy
     },
     gate: {}, loginForm: {}, loginMessage: {}, loginFallback: {},
     isSensitiveModuleUnlocked: () => true,
-    hasPermission: () => true,
-    loadFinancePanel: async () => { throw new Error("canceling statement due to statement timeout"); },
+    hasPermission: permission => permission === "finance.read",
+    budgetReady: false, renderPanel() {}, independentTab: () => false, canExport: () => true,
+    refreshCurrentPermissions: async () => {}, verifyFinanceProfile: async () => {}, setSyncStatus() {},
+    syncFinanceFromSupabase: async () => { throw new Error("canceling statement due to statement timeout"); },
     bindSensitiveModuleGate(options) {
       context.unlock = options.onUnlock;
       return { showGate() { context.locked = true; } };
     }
   };
   vm.runInNewContext(finance.slice(start, end), context);
-  await context.unlock();
+  let rejectQuery;
+  let started;
+  const running = new Promise(resolve => { started = resolve; });
+  context.syncFinanceFromSupabase = () => new Promise((_, reject) => { rejectQuery = reject; started(); });
+  const unlocking = context.unlock();
+  await running;
+  assert.equal(elements.get("[data-finance-loaded]").hidden, false);
+  assert.equal(elements.get("[data-finance-exports]").hidden, true);
+  assert.equal(context.budgetReady, false);
+  rejectQuery(new Error("statement timeout"));
+  await unlocking;
   const retry = elements.get("[data-finance-retry]");
   const panel = elements.get("[data-finance-loaded]");
   assert.equal(context.locked, undefined);
-  assert.equal(panel.style.display, "none");
+  assert.equal(panel.hidden, false);
   assert.equal(retry.hidden, false);
-  context.loadFinancePanel = async () => {};
+  context.syncFinanceFromSupabase = async () => {};
   await retry.click();
-  assert.equal(panel.style.display, "");
+  assert.equal(context.budgetReady, true);
   assert.equal(retry.hidden, true);
   context.hasPermission = () => false;
   await retry.click();
   assert.equal(context.locked, true);
 });
+
+}
 
 test("Budget pagination retries the current cursor without losing or repeating records", async () => {
   const start = finance.indexOf("    const records = [];", finance.indexOf("const syncFinanceFromSupabase"));
