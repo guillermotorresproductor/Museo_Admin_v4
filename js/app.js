@@ -5242,8 +5242,17 @@ function bindFinanceModule() {
     financeMonths = financeMonthsFor(fiscalYearStartMonth);
     setSyncStatus("checking", "Leyendo Supabase", `Usuario: ${currentUser}`);
     const records = [];
-    for (let offset = 0; ; offset += 1000) {
-      const page = await supabaseGet(`/rest/v1/finance_records?select=id,month,year,amount,budget_line_id,finance_budget_lines(record_type,category,name,sort_order,counts_in_operating_balance)&museum_id=eq.${encodeURIComponent(currentProfile.museum_id)}&year=eq.${financeYear}&order=id.asc&limit=1000&offset=${offset}`);
+    let pageSize = 64;
+    let cursor = "";
+    for (;;) {
+      let page;
+      try {
+        page = await supabaseGet(`/rest/v1/finance_records?select=id,month,year,amount,budget_line_id,finance_budget_lines(record_type,category,name,sort_order,counts_in_operating_balance)&museum_id=eq.${encodeURIComponent(currentProfile.museum_id)}&year=eq.${financeYear}&order=id.asc&limit=${pageSize}${cursor}`);
+      } catch (error) {
+        if (pageSize <= 8 || !/statement timeout/i.test(error.message || "")) throw error;
+        pageSize /= 2;
+        continue;
+      }
       records.push(...page.map((record) => {
         const line = record.finance_budget_lines;
         if (!line || !line.name || !line.category || !line.record_type || typeof line.counts_in_operating_balance !== "boolean") {
@@ -5262,7 +5271,8 @@ function bindFinanceModule() {
           counts_in_operating_balance: line.counts_in_operating_balance
         };
       }));
-      if (page.length < 1000) break;
+      if (page.length < pageSize) break;
+      cursor = "&id=gt." + encodeURIComponent(page[page.length - 1].id);
     }
     rows = rowsFromFinanceRecords(records);
     const movementRows = [];
@@ -5784,6 +5794,39 @@ function bindFinanceModule() {
   } else if (!hasPermission("finance.read")) {
     showFinanceGateError("Su cuenta no tiene el permiso necesario para abrir Finanzas.");
   } else {
+    const loading = module.querySelector("[data-finance-loading]");
+    const loaded = module.querySelector("[data-finance-loaded]");
+    const status = module.querySelector("[data-finance-load-status]");
+    const retry = module.querySelector("[data-finance-retry]");
+    let pendingLoad;
+    const loadAfterUnlock = async () => {
+      if (!isSensitiveModuleUnlocked("finance") || !hasPermission("finance.read")) {
+        sensitiveGate.showGate("Confirme su acceso para continuar.");
+        return;
+      }
+      loaded.style.display = "none";
+      loading.hidden = false;
+      retry.hidden = true;
+      status.textContent = "Cargando Finanzas…";
+      try {
+        pendingLoad ??= loadFinancePanel().finally(() => { pendingLoad = null; });
+        await pendingLoad;
+        if (!isSensitiveModuleUnlocked("finance")) return;
+        loaded.style.display = "";
+        loading.hidden = true;
+      } catch (error) {
+        if (!isSensitiveModuleUnlocked("finance") || !hasPermission("finance.read") ||
+            !/statement timeout/i.test(error.message || "")) {
+          sensitiveGate.showGate(
+            `No se pudo abrir Finanzas: ${error.message || "revise su sesión o conexión"}.`,
+            { showForm: true, error: true }
+          );
+          return;
+        }
+        status.textContent = "La consulta tardó demasiado. Puede volver a cargar los datos.";
+        retry.hidden = false;
+      }
+    };
     const sensitiveGate = bindSensitiveModuleGate({
       moduleId: "finance",
       permission: "finance.read",
@@ -5792,18 +5835,9 @@ function bindFinanceModule() {
       loginForm,
       loginMessage,
       loginFallbackLink: loginFallback,
-      async onUnlock() {
-        try {
-          await loadFinancePanel();
-        } catch (error) {
-          clearSensitiveModuleUnlock("finance");
-          sensitiveGate.showGate(
-            `No se pudo abrir Finanzas: ${error.message || "revise su sesión o conexión"}.`,
-            { showForm: true, error: true }
-          );
-        }
-      }
+      onUnlock: loadAfterUnlock
     });
+    retry.addEventListener("click", loadAfterUnlock);
     sensitiveGate.init();
   }
 }

@@ -38,7 +38,12 @@
           <a class="button submit-button" data-finance-login-fallback href="login.html">Entrar a mi cuenta</a>
         </section>
 
-        <section class="finance-module" data-finance-module hidden>
+        <div data-finance-module hidden>
+          <div data-finance-loading hidden>
+            <p role="status" data-finance-load-status></p>
+            <button type="button" class="button secondary" data-finance-retry hidden>Reintentar carga</button>
+          </div>
+        <section class="finance-module" data-finance-loaded>
           <div class="finance-toolbar">
             <div>
               <p class="page-kicker">Panel Financiero</p>
@@ -110,6 +115,7 @@
             <button class="button secondary" type="button" data-finance-print>Imprimir</button>
           </div>
         </section>
+        </div>
       </main>
       <footer class="site-footer" data-footer></footer>
     </div>
@@ -123,7 +129,7 @@
   <script src="js/finance-documents.js?v=invoice-list-print-20261120"></script>
   <script src="js/finance-detail.js?v=20261019-3"></script>
   <script src="js/finance-checks.js?v=check-register-print-20261123"></script>
-  <script src="js/app.js?v=20261126-ai-cross-module-1"></script>
+  <script src="js/app.js?v=20261207-finance-budget-pages"></script>
   <script src="js/password-visibility-gates.js?v=20261203-1"></script>
 </body>
 </html>
