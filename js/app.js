@@ -5130,6 +5130,8 @@ function bindFinanceModule() {
   if (panel) panel.innerHTML = "";
 
 
+  let budgetReady = false;
+  const independentTab = () => ["facturas", "cheques", "nomina", "asistencia"].includes(activeTab);
   let activeTab = "resumen";
   let currentUser = "";
   let currentProfile = null;
@@ -5197,7 +5199,7 @@ function bindFinanceModule() {
     }));
   };
 
-  const syncFinanceFromSupabase = async () => {
+  const verifyFinanceProfile = async () => {
     setSyncStatus("checking", "Verificando Supabase", "Confirmando sesión y permisos.");
     const session = getSupabaseSession();
     if (!session?.access_token) {
@@ -5210,6 +5212,9 @@ function bindFinanceModule() {
       throw new Error("Su cuenta no tiene permiso para administrar Finanzas.");
     }
 
+  };
+
+  const syncFinanceFromSupabase = async () => {
     currentUser = currentProfile.full_name || localStorage.getItem(currentUserKey) || "Usuario";
     const museumRows = await supabaseGet(`/rest/v1/museums?select=fiscal_year_start_month&id=eq.${encodeURIComponent(currentProfile.museum_id)}&limit=1`);
     fiscalYearStartMonth = Number(museumRows[0]?.fiscal_year_start_month);
@@ -5217,8 +5222,17 @@ function bindFinanceModule() {
     financeMonths = financeMonthsFor(fiscalYearStartMonth);
     setSyncStatus("checking", "Leyendo Supabase", `Usuario: ${currentUser}`);
     const records = [];
-    for (let offset = 0; ; offset += 1000) {
-      const page = await supabaseGet(`/rest/v1/finance_records?select=id,month,year,amount,budget_line_id,finance_budget_lines(record_type,category,name,sort_order,counts_in_operating_balance)&museum_id=eq.${encodeURIComponent(currentProfile.museum_id)}&year=eq.${financeYear}&order=id.asc&limit=1000&offset=${offset}`);
+    let pageSize = 64;
+    let cursor = "";
+    for (;;) {
+      let page;
+      try {
+        page = await supabaseGet(`/rest/v1/finance_records?select=id,month,year,amount,budget_line_id,finance_budget_lines(record_type,category,name,sort_order,counts_in_operating_balance)&museum_id=eq.${encodeURIComponent(currentProfile.museum_id)}&year=eq.${financeYear}&order=id.asc&limit=${pageSize}${cursor}`);
+      } catch (error) {
+        if (pageSize <= 8 || !/statement timeout/i.test(error.message || "")) throw error;
+        pageSize /= 2;
+        continue;
+      }
       records.push(...page.map((record) => {
         const line = record.finance_budget_lines;
         if (!line || !line.name || !line.category || !line.record_type || typeof line.counts_in_operating_balance !== "boolean") {
@@ -5237,7 +5251,8 @@ function bindFinanceModule() {
           counts_in_operating_balance: line.counts_in_operating_balance
         };
       }));
-      if (page.length < 1000) break;
+      if (page.length < pageSize) break;
+      cursor = "&id=gt." + encodeURIComponent(page[page.length - 1].id);
     }
     rows = rowsFromFinanceRecords(records);
     const movementRows = [];
@@ -5453,10 +5468,14 @@ function bindFinanceModule() {
   };
 
   const renderPanel = () => {
-    renderSummary();
+    if (budgetReady) renderSummary();
     if (activeTab !== "facturas" && typeof cancelFinanceDocuments === "function") cancelFinanceDocuments();
     if (typeof cancelFinanceDetail === "function") cancelFinanceDetail();
     if (activeTab !== "cheques" && typeof cancelFinanceChecks === "function") cancelFinanceChecks();
+    if (!budgetReady && !independentTab()) {
+      panel.replaceChildren();
+      return;
+    }
     if (activeTab === "facturas") {
       renderFinanceDocuments();
       return;
@@ -5530,10 +5549,7 @@ function bindFinanceModule() {
     }
   };
 
-  const loadFinancePanel = async () => {
-    await syncFinanceFromSupabase();
-    renderPanel();
-  };
+
 
   const quickBooksHeaders = [
     "Tipo",
@@ -5759,6 +5775,49 @@ function bindFinanceModule() {
   } else if (!hasPermission("finance.read")) {
     showFinanceGateError("Su cuenta no tiene el permiso necesario para abrir Finanzas.");
   } else {
+    const loading = module.querySelector("[data-finance-loading]");
+    const loaded = module.querySelector("[data-finance-loaded]");
+    const status = module.querySelector("[data-finance-load-status]");
+    const retry = module.querySelector("[data-finance-retry]");
+    const exports = module.querySelector("[data-finance-exports]");
+    let pendingLoad = false;
+    const hasAccess = () => isSensitiveModuleUnlocked("finance") && hasPermission("finance.read");
+    const loadAfterUnlock = async () => {
+      if (pendingLoad) return;
+      pendingLoad = true;
+      let verified = false;
+      budgetReady = false;
+      loaded.hidden = true;
+      exports.hidden = true;
+      loading.hidden = false;
+      retry.hidden = true;
+      status.textContent = "Cargando resumen anual…";
+      try {
+        if (!hasAccess()) throw new Error("Confirme su acceso para continuar.");
+        await refreshCurrentPermissions();
+        await verifyFinanceProfile();
+        if (!hasAccess()) throw new Error("Confirme su acceso para continuar.");
+        verified = true;
+        loaded.hidden = false;
+        renderPanel();
+        await syncFinanceFromSupabase();
+        if (!hasAccess()) throw new Error("Confirme su acceso para continuar.");
+        budgetReady = true;
+        exports.hidden = !canExport();
+        loading.hidden = true;
+        if (!independentTab()) renderPanel();
+      } catch (error) {
+        if (!verified || !hasAccess() || /permission|permiso|jwt|session|sesión|unauthorized|forbidden|denied/i.test(error.message || "")) {
+          sensitiveGate.showGate("Confirme su acceso para continuar.", { showForm: true, error: true });
+          return;
+        }
+        status.textContent = "No se pudo cargar el resumen anual.";
+        retry.hidden = false;
+        setSyncStatus("error", "Resumen pendiente", "Puede reintentar la carga.");
+      } finally {
+        pendingLoad = false;
+      }
+    };
     const sensitiveGate = bindSensitiveModuleGate({
       moduleId: "finance",
       permission: "finance.read",
@@ -5767,18 +5826,9 @@ function bindFinanceModule() {
       loginForm,
       loginMessage,
       loginFallbackLink: loginFallback,
-      async onUnlock() {
-        try {
-          await loadFinancePanel();
-        } catch (error) {
-          clearSensitiveModuleUnlock("finance");
-          sensitiveGate.showGate(
-            `No se pudo abrir Finanzas: ${error.message || "revise su sesión o conexión"}.`,
-            { showForm: true, error: true }
-          );
-        }
-      }
+      onUnlock: loadAfterUnlock
     });
+    retry.addEventListener("click", loadAfterUnlock);
     sensitiveGate.init();
   }
 }
