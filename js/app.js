@@ -5759,6 +5759,39 @@ function bindFinanceModule() {
   } else if (!hasPermission("finance.read")) {
     showFinanceGateError("Su cuenta no tiene el permiso necesario para abrir Finanzas.");
   } else {
+    const loading = module.querySelector("[data-finance-loading]");
+    const loaded = module.querySelector("[data-finance-loaded]");
+    const status = module.querySelector("[data-finance-load-status]");
+    const retry = module.querySelector("[data-finance-retry]");
+    let pendingLoad;
+    const loadAfterUnlock = async () => {
+      if (!isSensitiveModuleUnlocked("finance") || !hasPermission("finance.read")) {
+        sensitiveGate.showGate("Confirme su acceso para continuar.");
+        return;
+      }
+      loaded.style.display = "none";
+      loading.hidden = false;
+      retry.hidden = true;
+      status.textContent = "Cargando Finanzas…";
+      try {
+        pendingLoad ??= loadFinancePanel().finally(() => { pendingLoad = null; });
+        await pendingLoad;
+        if (!isSensitiveModuleUnlocked("finance")) return;
+        loaded.style.display = "";
+        loading.hidden = true;
+      } catch (error) {
+        if (!isSensitiveModuleUnlocked("finance") || !hasPermission("finance.read") ||
+            !/statement timeout/i.test(error.message || "")) {
+          sensitiveGate.showGate(
+            `No se pudo abrir Finanzas: ${error.message || "revise su sesión o conexión"}.`,
+            { showForm: true, error: true }
+          );
+          return;
+        }
+        status.textContent = "La consulta tardó demasiado. Puede volver a cargar los datos.";
+        retry.hidden = false;
+      }
+    };
     const sensitiveGate = bindSensitiveModuleGate({
       moduleId: "finance",
       permission: "finance.read",
@@ -5767,18 +5800,9 @@ function bindFinanceModule() {
       loginForm,
       loginMessage,
       loginFallbackLink: loginFallback,
-      async onUnlock() {
-        try {
-          await loadFinancePanel();
-        } catch (error) {
-          clearSensitiveModuleUnlock("finance");
-          sensitiveGate.showGate(
-            `No se pudo abrir Finanzas: ${error.message || "revise su sesión o conexión"}.`,
-            { showForm: true, error: true }
-          );
-        }
-      }
+      onUnlock: loadAfterUnlock
     });
+    retry.addEventListener("click", loadAfterUnlock);
     sensitiveGate.init();
   }
 }
