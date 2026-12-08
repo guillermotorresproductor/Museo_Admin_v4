@@ -914,7 +914,7 @@ revoke all on function public.collection_return_document(uuid) from public, anon
 
 grant execute on function public.collection_return_case(uuid) to authenticated;
 grant execute on function public.collection_prepare_work_return(uuid, text, text, text, text, text, text, text, text, text, jsonb) to authenticated;
-grant execute on function public.collection_update_work_return(uuid, bigint, text, text, text, text, text, text, text, jsonb) to authenticated;
+grant execute on function public.collection_update_work_return(uuid, bigint, text, text, text, text, text, text, text, text, jsonb) to authenticated;
 grant execute on function public.collection_authorize_work_return(uuid, bigint, text) to authenticated;
 grant execute on function public.collection_formalize_work_return(uuid, bigint, text, jsonb, text, jsonb) to authenticated;
 grant execute on function public.collection_return_document(uuid) to authenticated;

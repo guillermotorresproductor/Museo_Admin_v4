@@ -1198,7 +1198,6 @@ select
   dossier.status as return_status,
   dossier.scope,
   dossier.procedure,
-  dossier.delivered_component,
   dossier.reason,
   dossier.condition,
   dossier.place,
@@ -1215,7 +1214,8 @@ select
   item.title,
   item.description,
   item.details->>'custody' as work_custody,
-  item.status as work_status
+  item.status as work_status,
+  dossier.delivered_component
 from public.collection_return_dossiers dossier
 join public.collection_accessions accession
   on accession.id = dossier.accession_id and accession.museum_id = dossier.museum_id
