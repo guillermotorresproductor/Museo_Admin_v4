@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Museo Admin | Documento de devolución</title>
+  <link rel="stylesheet" href="css/main.css?v=instituva-catalog-20260729">
+  <link rel="stylesheet" href="css/collection-document.css?v=collections-20261005-phase4">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" data-sidebar></aside>
+    <div class="sidebar-backdrop" data-sidebar-backdrop></div>
+    <div class="main-area">
+      <header class="site-header" data-header></header>
+      <main class="page-content">
+        <div class="document-toolbar">
+          <button class="button" id="document-print" type="button">Imprimir o guardar PDF</button>
+          <a class="button secondary" href="devolucion-obras.html">Volver a Devolución de obras</a>
+        </div>
+        <article id="return-document" class="document-sheet card panel">Cargando el documento de devolución…</article>
+      </main>
+      <footer class="site-footer" data-footer></footer>
+    </div>
+  </div>
+  <script src="js/config.js"></script>
+  <script src="js/time-format.js?v=us-time-20261028"></script>
+  <script src="js/services/supabase.js?v=module-profiles-20260918"></script>
+  <script src="js/services/collections.js?v=collections-20261208-returns"></script>
+  <script src="js/collection-return-document.js?v=returns-20261208"></script>
+  <script src="js/app.js?v=returns-20261208"></script>
+</body>
+</html>

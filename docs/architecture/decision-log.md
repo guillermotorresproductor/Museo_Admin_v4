@@ -129,3 +129,16 @@ QuickBooks sera la fuente oficial futura para contabilidad y nomina. Museo_Admin
 
 Consecuencias:
 La integracion con QuickBooks debe hacerse posteriormente con backend seguro y OAuth 2.0. No debe exponerse ningun secreto de Intuit en frontend.
+
+## ADR-011 - Suscripciones por museo y devolución de custodia
+
+Estado: Pendiente de aprobación técnica
+
+Contexto:
+Cada museo necesita un plan comercial y un cupo de empleados verificados en el servidor. Las colecciones necesitan documentar la entrega de una obra a su propietario sin reconstruir el expediente de ingreso.
+
+Decision:
+La suscripción es una fila por museo, separada de las Finanzas del museo. Los planes autorizados son Esencial ($1,000, 10 empleados), Profesional ($1,600, 25) y Empresarial (desde $2,500, cupo contratado). Un museo ya existente conserva acceso heredado. Un museo nuevo queda sin suscripción y no puede dar altas hasta contratar un plan. El cupo se valida con bloqueo de la fila de suscripción. La devolución reutiliza collection_return_accession para el préstamo temporal recibido. No transfiere titularidad, no implementa la baja museográfica y no autoriza a soporte técnico a disponer de una obra. El expediente formalizado se corrige con una nota adicional. INSTITUVA AI queda fuera de esta decisión.
+
+Consecuencias:
+Las migraciones 202612080001, 202612080002 y 202612080003 se aplican juntas. 003 sustituye las reglas de cupo y de devolución definidas por las dos primeras. No se modifican precios de Stripe, cobros, nómina ni contabilidad institucional.

@@ -122,6 +122,13 @@ async function fetchSupabaseEmployees() {
   const data = await supabaseGet("/rest/v1/employees?select=id,profile_id,access_level,access_profile,first_name,last_name,photo_url,position,department,email,phone,address,hire_date,work_schedule,education_level,status,created_at&order=created_at.asc");
   return Promise.all(data.map(resolveSupabaseEmployeePhoto));
 }
+function subscriptionSeatMessage(message) {
+  const text = String(message || "");
+  if (text.includes("EMPLOYEE_SEAT_LIMIT")) return "El plan contratado no admite otro empleado activo. Los expedientes ya registrados permanecen intactos.";
+  if (text.includes("EMPLOYEE_LIMIT_UNSET")) return "Empresarial no tiene todavía el cupo contratado. No hay altas hasta registrarlo.";
+  if (text.includes("SUBSCRIPTION_NOT_ACTIVE")) return "La suscripción no está activa para nuevas altas. El acceso de las personas ya registradas se mantiene.";
+  return "";
+}
 async function saveSupabaseEmployee(employee, museumId, id) {
   const payload = employeeToSupabasePayload(employee, museumId);
   const isSupabaseId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
@@ -137,7 +144,7 @@ async function saveSupabaseEmployee(employee, museumId, id) {
     body: JSON.stringify(payload)
   });
   const saved = await response.json();
-  if (!response.ok) throw new Error(saved.message || "No se pudo guardar el empleado.");
+  if (!response.ok) throw new Error(subscriptionSeatMessage(saved.message) || saved.message || "No se pudo guardar el empleado.");
   if (!saved?.[0]?.id) throw new Error("No se confirmó el guardado del empleado.");
   try { await persistSupabaseEmployeePhoto(saved[0].id, employee, museumId); }
   catch (error) { error.savedEmployeeId = saved[0].id; throw error; }
@@ -153,7 +160,7 @@ async function updateSupabaseEmployee(id, employee, museumId) {
   });
   if (!response.ok) {
     const data = await response.json();
-    throw new Error(data.message || "No se pudo actualizar el empleado.");
+    throw new Error(subscriptionSeatMessage(data.message) || data.message || "No se pudo actualizar el empleado.");
   }
   const updated = await response.json();
   if (!updated?.[0]?.id) throw new Error("No se confirmó el guardado del empleado.");
@@ -167,7 +174,7 @@ async function updateSupabaseEmployeeStatus(id, status) {
   });
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
-    throw new Error(data.error || "No se pudo actualizar el estado del empleado.");
+    throw new Error(subscriptionSeatMessage(data.error) || data.error || "No se pudo actualizar el estado del empleado.");
   }
 }
 

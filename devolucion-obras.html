@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Museo Admin | Devolución de obras</title>
+  <link rel="stylesheet" href="css/main.css?v=instituva-catalog-20260729">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" data-sidebar></aside>
+    <div class="sidebar-backdrop" data-sidebar-backdrop></div>
+    <div class="main-area">
+      <header class="site-header" data-header></header>
+      <main class="page-content">
+        <section class="card panel">
+          <h2>Devolución de obras</h2>
+          <p>La devolución cierra o documenta la custodia. No transfiere la titularidad, no borra la obra y no elimina fotografías, firmas ni historial.</p>
+          <p>El expediente de ingreso distingue préstamo temporal, donación permanente y catalogación directa. El recibo de préstamo ya registra el préstamo por tiempo indefinido; esta pantalla no crea esa modalidad ni un ingreso automático. Depósito no es una modalidad de este expediente.</p>
+          <p>Una obra cuya titularidad ya es del museo no se dispone aquí. La baja museográfica es el proceso institucional documentado y este módulo no la implementa. El acceso técnico no autoriza la salida de una obra.</p>
+          <form id="return-search">
+            <label class="field" for="return-query"><span>Número de ingreso o de inventario</span>
+              <input id="return-query" name="query" required maxlength="100">
+            </label>
+            <button class="button" type="submit">Recuperar expediente</button>
+          </form>
+        </section>
+        <section class="card panel" id="return-case" hidden></section>
+        <form class="card panel" id="return-form" hidden>
+          <h2>Expediente de devolución</h2>
+          <label class="field" for="return-scope"><span>Alcance</span>
+            <select id="return-scope" name="scope">
+              <option value="completa">Devolución completa</option>
+              <option value="parcial">Devolución parcial</option>
+            </select>
+          </label>
+          <label class="field" id="return-component-field" for="return-component" hidden><span>Componente que se entrega *</span>
+            <input id="return-component" name="component" maxlength="300">
+          </label>
+          <p>Cada entrega parcial nombra un componente distinto. No repite uno ya entregado y no cierra el expediente. La entrega completa es la única que puede cerrar un préstamo temporal recibido.</p>
+          <p id="return-procedure"></p>
+          <label class="field" for="return-reason"><span>Motivo *</span><textarea id="return-reason" name="reason" required minlength="3" maxlength="2000" rows="3"></textarea></label>
+          <label class="field" for="return-condition"><span>Condición física al momento de la entrega *</span>
+            <select id="return-condition" name="condition" required>
+              <option value="">Seleccione</option>
+              <option>Excelente</option><option>Buena</option><option>Regular</option><option>Mala</option><option>Requiere evaluación</option>
+            </select>
+          </label>
+          <label class="field" for="return-notes"><span>Observaciones *</span><textarea id="return-notes" name="notes" required minlength="3" maxlength="10000" rows="3"></textarea></label>
+          <label class="field" for="return-place"><span>Lugar de la entrega *</span><input id="return-place" name="place" required maxlength="300"></label>
+          <label class="field" for="return-date"><span>Fecha de devolución *</span><input id="return-date" name="returned_on" type="date" required></label>
+          <label class="field" for="return-receiver"><span>Nombre de quien recibe *</span><input id="return-receiver" name="receiver" required maxlength="300"></label>
+          <label class="field" for="return-capacity"><span>Capacidad de quien recibe *</span>
+            <select id="return-capacity" name="capacity" required>
+              <option value="propietario">Propietario</option>
+              <option value="representante_autorizado">Representante autorizado</option>
+            </select>
+          </label>
+          <label class="field" for="return-photos"><span>Evidencia fotográfica de la entrega</span>
+            <input id="return-photos" name="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple>
+          </label>
+          <p>Las fotografías del expediente original permanecen. Estas imágenes se archivan como evidencia de la entrega.</p>
+          <button class="button" type="submit">Registrar expediente</button>
+        </form>
+        <section class="card panel" id="return-authorization" hidden>
+          <h2>Autorización</h2>
+          <p id="return-authorization-note"></p>
+          <label class="field" for="return-auth-note"><span>Nota de autorización</span><textarea id="return-auth-note" maxlength="2000" rows="2"></textarea></label>
+          <button class="button" id="return-authorize" type="button">Registrar autorización</button>
+        </section>
+        <section class="card panel" id="return-signatures" hidden>
+          <h2>Firmas de la entrega</h2>
+          <p>El nombre y el cargo de quien representa al museo salen del perfil y del expediente laboral.</p>
+          <div data-signature-museum data-signer-role="representante_museo"></div>
+          <div data-signature-receiver data-signer-role="receptor_devolucion"></div>
+          <button class="button" id="return-formalize" type="button">Formalizar entrega</button>
+          <p>La custodia de la obra cambia solo cuando la entrega completa queda formalizada. Una entrega parcial no cambia el estado del ingreso ni devuelve de nuevo un componente ya entregado.</p>
+        </section>
+        <section class="card panel" id="return-correction" hidden>
+          <h2>Corrección de un expediente formalizado</h2>
+          <p>La corrección se agrega al historial. El documento original, las firmas y la evidencia permanecen.</p>
+          <form id="return-correction-form">
+            <label class="field" for="return-correction-dossier"><span>Expediente formalizado</span>
+              <select id="return-correction-dossier" name="dossier" required></select>
+            </label>
+            <label class="field" for="return-correction-reason"><span>Motivo *</span>
+              <textarea id="return-correction-reason" name="reason" required minlength="3" maxlength="2000" rows="2"></textarea>
+            </label>
+            <label class="field" for="return-correction-note"><span>Texto de la corrección *</span>
+              <textarea id="return-correction-note" name="note" required minlength="3" maxlength="10000" rows="3"></textarea>
+            </label>
+            <button class="button" type="submit">Registrar corrección</button>
+          </form>
+        </section>
+        <p id="return-message" role="status"></p>
+      </main>
+      <footer class="site-footer" data-footer></footer>
+    </div>
+  </div>
+  <script src="js/config.js"></script>
+  <script src="js/time-format.js?v=us-time-20261028"></script>
+  <script src="js/services/supabase.js?v=module-profiles-20260918"></script>
+  <script src="js/services/collections.js?v=collections-20261208-returns"></script>
+  <script src="js/signature-capture.js?v=collections-20261005-phase2"></script>
+  <script src="js/collection-return.js?v=returns-20261208b"></script>
+  <script src="js/app.js?v=returns-20261208"></script>
+</body>
+</html>
