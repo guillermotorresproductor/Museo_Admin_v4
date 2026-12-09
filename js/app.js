@@ -18,6 +18,9 @@ const appPages = {
   "inventario-colecciones.html": { title: "Inventario de Colecciones", subtitle: "Expedientes de piezas y patrimonio museográfico." },
   "ingreso-articulo.html": { title: "Ingreso de artículo", subtitle: "Préstamo temporal o donación permanente hacia el inventario de colecciones." },
   "documento-ingreso.html": { title: "Documento de ingreso", subtitle: "Impresión del expediente desde el snapshot contractual." },
+  "devolucion-obras.html": { title: "Devolución de obras", subtitle: "Entrega documentada de custodia, sin transferir titularidad ni borrar el expediente." },
+  "documento-devolucion.html": { title: "Documento de devolución", subtitle: "Impresión del expediente oficial de devolución." },
+  "suscripciones.html": { title: "Suscripciones", subtitle: "Plan, cupo de empleados y estado de la suscripción del museo." },
   "horarios.html": { title: "Horarios", subtitle: "Programación semanal del personal." },
   "administracion.html": { title: "Administración", subtitle: "Dirección ejecutiva, recursos humanos, notificaciones, nómina y finanzas." },
   "recursos-humanos.html": { title: "Recursos Humanos", subtitle: "Directorio de empleados del museo." },
@@ -61,14 +64,14 @@ const navigationGroups = [
     label: "Menu",
     items: [
       { href: "dashboard.html", label: "Dashboard", icon: "dashboard" },
-      { href: "departamento-museologico.html", label: "Departamento Museológico", icon: "building", activePages: ["colecciones-museograficas.html", "inventario-colecciones.html", "ingreso-articulo.html", "documento-ingreso.html", "recibo-prestamo.html"] },
+      { href: "departamento-museologico.html", label: "Departamento Museológico", icon: "building", activePages: ["colecciones-museograficas.html", "inventario-colecciones.html", "ingreso-articulo.html", "documento-ingreso.html", "devolucion-obras.html", "documento-devolucion.html", "recibo-prestamo.html"] },
       { href: "calendario.html", label: "Calendario de Eventos del Museo", icon: "calendar" },
       { href: "renta-espacios.html", label: "Renta de Espacios", icon: "building", activePages: ["renta-espacio.html"] },
       { href: "membresias.html", label: "Membresías", icon: "users" },
       { href: "ujieres.html", label: "Ujieres", icon: "users" },
       { href: "mantenimiento.html", label: "Mantenimiento", icon: "wrench", activePages: ["calendario-obras.html", "solicitud-materiales.html", "ruta-digital.html"] },
       { href: "documentos.html", label: "Formularios y Papelería", icon: "file", activePages: ["deposito-artes.html", "empleados.html", "reglamento.html"] },
-      { href: "administracion.html", label: "Administración", icon: "shield", activePages: ["recursos-humanos.html", "perfil-empleado.html", "notificaciones.html", "reportes.html", "finanzas.html", "direccion-ejecutiva.html"] },
+      { href: "administracion.html", label: "Administración", icon: "shield", activePages: ["recursos-humanos.html", "perfil-empleado.html", "notificaciones.html", "reportes.html", "finanzas.html", "direccion-ejecutiva.html", "suscripciones.html"] },
       { href: "boletin.html", label: "Boletín Board", icon: "megaphone" },
       { href: "inventario.html", label: appPages["inventario.html"].title, icon: "briefcase" },
       { href: "employee-portal.html", label: "Mi cuenta", icon: "users" }
@@ -78,7 +81,7 @@ const navigationGroups = [
 
 const moduleShortcutGroups = [
   {
-    pages: ["recibo-prestamo.html", "inventario-colecciones.html", "ingreso-articulo.html"],
+    pages: ["recibo-prestamo.html", "inventario-colecciones.html", "ingreso-articulo.html", "devolucion-obras.html", "documento-devolucion.html"],
     backHref: "colecciones-museograficas.html",
     homeLabel: "Inicio",
     links: [
@@ -104,12 +107,13 @@ const moduleShortcutGroups = [
     ]
   },
   {
-    pages: ["administracion.html", "recursos-humanos.html", "perfil-empleado.html", "notificaciones.html", "reportes.html", "finanzas.html", "direccion-ejecutiva.html"],
+    pages: ["administracion.html", "recursos-humanos.html", "perfil-empleado.html", "notificaciones.html", "reportes.html", "finanzas.html", "direccion-ejecutiva.html", "suscripciones.html"],
     links: [
       { href: "direccion-ejecutiva.html", label: "Dirección Ejecutiva", icon: "briefcase" },
       { href: "recursos-humanos.html", label: "Recursos Humanos", icon: "users" },
       { href: "notificaciones.html", label: "Notificaciones", icon: "bell" },
-      { href: "finanzas.html", label: "Finanzas", icon: "dollar" }
+      { href: "finanzas.html", label: "Finanzas", icon: "dollar" },
+      { href: "suscripciones.html", label: "Suscripciones", icon: "shield" }
     ]
   }
 ];
@@ -285,14 +289,14 @@ const hasModuleProfile = () => hasPermission("module_profiles.active");
 const profilePageModules = {
   "employee-portal.html": "personal",
   "departamento-museologico.html": "collections", "colecciones-museograficas.html": "collections",
-  "inventario-colecciones.html": "collections", "ingreso-articulo.html": "collections", "documento-ingreso.html": "collections", "recibo-prestamo.html": "collections",
+  "inventario-colecciones.html": "collections", "ingreso-articulo.html": "collections", "documento-ingreso.html": "collections", "devolucion-obras.html": "collections", "documento-devolucion.html": "collections", "recibo-prestamo.html": "collections",
   "calendario.html": "calendar", "renta-espacios.html": "rentals", "renta-espacio.html": "rentals", "solicitud-renta.html": "rentals",
   "membresias.html": "memberships", "ujieres.html": "ushers",
   "mantenimiento.html": "maintenance", "calendario-obras.html": "maintenance",
   "solicitud-materiales.html": "maintenance", "ruta-digital.html": "maintenance",
   "documentos.html": "documents", "deposito-artes.html": "documents", "empleados.html": "documents", "reglamento.html": "documents",
   "administracion.html": "administration", "horarios.html": "administration", "recursos-humanos.html": "administration", "perfil-empleado.html": "administration",
-  "notificaciones.html": "administration", "reportes.html": "administration", "finanzas.html": "administration", "direccion-ejecutiva.html": "administration",
+  "notificaciones.html": "administration", "reportes.html": "administration", "finanzas.html": "administration", "direccion-ejecutiva.html": "administration", "suscripciones.html": "administration",
   "boletin.html": "announcements", "inventario.html": "inventory"
 };
 function profilePageAllowed(page) {
@@ -309,7 +313,10 @@ function profilePageAllowed(page) {
     "direccion-ejecutiva.html": () => hasPermission("executive.case.read"),
     "recibo-prestamo.html": () => canWriteCollections(),
     "ingreso-articulo.html": () => canWriteCollections() || canSignCollectionDirector(),
-    "documento-ingreso.html": () => canReadCollections()
+    "documento-ingreso.html": () => canReadCollections(),
+    "devolucion-obras.html": () => canWriteCollections(),
+    "documento-devolucion.html": () => canReadCollections(),
+    "suscripciones.html": () => hasPermission("system.configure")
   };
   return extra[page] ? extra[page]() : true;
 }
@@ -348,6 +355,9 @@ const moduleAccessChecks = {
   "recibo-prestamo.html": () => hasAdministrativeWorkspaceAccess() || hasPermission("collections.write"),
   "ingreso-articulo.html": () => hasAdministrativeWorkspaceAccess() || hasPermission("collections.write") || hasPermission("collections.sign.director"),
   "documento-ingreso.html": () => canReadCollections(),
+  "devolucion-obras.html": () => canWriteCollections(),
+  "documento-devolucion.html": () => canReadCollections(),
+  "suscripciones.html": () => hasPermission("system.configure"),
   "calendario.html": () => hasPermission("calendar.manage") || hasPermission("schedules.read.team"),
   "renta-espacios.html": () => hasPermission("rentals.manage"),
   "membresias.html": () => hasPermission("memberships.manage"),
@@ -487,6 +497,12 @@ function enforceAuthenticatedPageAccess() {
     return true;
   }
 
+  if (page === "suscripciones.html") {
+    if (hasPermission("system.configure")) return false;
+    showProtectedAccessDenied("Su perfil no autoriza administrar la suscripción del museo.");
+    return true;
+  }
+
   if (hasAdministrativeWorkspaceAccess()) return false;
 
   const allowedPages = new Map([
@@ -495,6 +511,9 @@ function enforceAuthenticatedPageAccess() {
     ["recibo-prestamo.html", moduleAccessChecks["recibo-prestamo.html"]],
     ["ingreso-articulo.html", moduleAccessChecks["ingreso-articulo.html"]],
     ["documento-ingreso.html", moduleAccessChecks["documento-ingreso.html"]],
+    ["devolucion-obras.html", moduleAccessChecks["devolucion-obras.html"]],
+    ["documento-devolucion.html", moduleAccessChecks["documento-devolucion.html"]],
+    ["suscripciones.html", moduleAccessChecks["suscripciones.html"]],
     ["recursos-humanos.html", () => hasPermission("employees.read.all")],
     ["perfil-empleado.html", () => hasPermission("roles.assign")],
     ["calendario.html", () => hasPermission("calendar.manage") || hasPermission("schedules.read.team")],

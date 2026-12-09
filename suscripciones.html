@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Museo Admin | Suscripciones</title>
+  <link rel="stylesheet" href="css/main.css?v=instituva-catalog-20260729">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" data-sidebar></aside>
+    <div class="sidebar-backdrop" data-sidebar-backdrop></div>
+    <div class="main-area">
+      <header class="site-header" data-header></header>
+      <main class="page-content">
+        <section class="card panel" aria-labelledby="subscription-title">
+          <h2 id="subscription-title">Suscripción del museo</h2>
+          <p>Los límites se leen y se aplican en el servidor. Esta pantalla no puede ampliar el cupo de empleados por sí sola.</p>
+          <div id="subscription-state">Cargando la suscripción del museo…</div>
+        </section>
+        <section class="card panel" id="subscription-change" hidden aria-labelledby="subscription-change-title">
+          <h2 id="subscription-change-title">Cambiar el plan</h2>
+          <p>El cambio no elimina empleados, documentos ni expedientes. No crea un cobro en Stripe.</p>
+          <form id="subscription-form">
+            <label class="field" for="subscription-plan"><span>Plan</span>
+              <select id="subscription-plan" name="plan" required>
+                <option value="esencial">Esencial</option>
+                <option value="profesional">Profesional</option>
+                <option value="empresarial">Empresarial</option>
+              </select>
+            </label>
+            <div id="subscription-enterprise" hidden>
+              <label class="field" for="subscription-monthly"><span>Mensualidad contratada, en centavos de dólar</span>
+                <input id="subscription-monthly" name="monthly" type="number" min="250000" step="1">
+              </label>
+              <label class="field" for="subscription-seats"><span>Empleados activos incluidos</span>
+                <input id="subscription-seats" name="seats" type="number" min="1" step="1">
+              </label>
+              <p>Empresarial comienza en $2,500. Si el cupo queda vacío, el servidor no autoriza altas ilimitadas: las altas siguen detenidas hasta registrar el número contratado.</p>
+            </div>
+            <label class="field" for="subscription-reason"><span>Motivo del cambio *</span>
+              <textarea id="subscription-reason" name="reason" required minlength="3" maxlength="2000" rows="3"></textarea>
+            </label>
+            <button class="button" type="submit">Registrar el cambio</button>
+          </form>
+        </section>
+        <section class="card panel" id="subscription-link" hidden aria-labelledby="subscription-link-title">
+          <h2 id="subscription-link-title">Vincular la referencia de Stripe</h2>
+          <p>Guarda el identificador ya existente. No crea ni modifica un cobro.</p>
+          <form id="subscription-link-form">
+            <label class="field" for="subscription-customer"><span>Cliente de Stripe</span>
+              <input id="subscription-customer" name="customer" required pattern="cus_[A-Za-z0-9]+">
+            </label>
+            <label class="field" for="subscription-stripe"><span>Suscripción de Stripe</span>
+              <input id="subscription-stripe" name="subscription" required pattern="sub_[A-Za-z0-9]+">
+            </label>
+            <label class="field" for="subscription-link-reason"><span>Motivo *</span>
+              <textarea id="subscription-link-reason" name="reason" required minlength="3" maxlength="2000" rows="2"></textarea>
+            </label>
+            <button class="button" type="submit">Vincular referencia</button>
+          </form>
+        </section>
+        <p id="subscription-message" role="status"></p>
+      </main>
+      <footer class="site-footer" data-footer></footer>
+    </div>
+  </div>
+  <script src="js/config.js"></script>
+  <script src="js/time-format.js?v=us-time-20261028"></script>
+  <script src="js/services/supabase.js?v=module-profiles-20260918"></script>
+  <script src="js/subscriptions.js?v=subscriptions-20261208"></script>
+  <script src="js/app.js?v=subscriptions-20261208"></script>
+</body>
+</html>
