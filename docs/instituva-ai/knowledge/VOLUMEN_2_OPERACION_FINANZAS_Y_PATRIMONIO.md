@@ -221,6 +221,10 @@ No se borra una pieza como solución a una clasificación incorrecta. No se sobr
 
 **Fuentes:** Museo_Admin_v4/docs/architecture/02_COLLECTIONS_ARCHITECTURE.md; 04_COLLECTIONS_LIFECYCLE.md; docs/COLLECTIONS_RECOVERY_20260917.md; docs/loan-receipt-handoff.md; INSTITUVA_V4.1_BASELINE.md.
 
+## 9.5 Monitoreo ambiental de vitrinas — recomendación técnica y comercial aprobada (2026-12-09)
+
+INSTITUVA recomienda SensorPush HTP.xw para temperatura y humedad relativa dentro de vitrinas, con receptor SensorPush G2 WiFi Gateway y futura integración mediante API del fabricante. Precios referenciales de equipos en USD: sensor $89.99 por unidad; receptor $79.99. Tarifa comercial aprobada por la dirección de INSTITUVA el 9 de diciembre de 2026: $500.00 por implementación de hasta diez sensores, una vez disponible la integración. Ejemplo para diez vitrinas: diez sensores $899.90 + un receptor $79.99 + implementación $500.00 = $1,479.89 estimados, antes de envío e impuestos aplicables. Los precios de equipos pueden variar; la cobertura de un receptor depende de la distribución y materiales de vitrinas. No presentar esta integración como ya operativa; confirmar disponibilidad y cotización. No confundir tarifa de implementación con costo de equipos ni suscripción. Consultas de Administrador General, Director Ejecutivo o Gerente autorizado sobre sensores, temperatura, humedad o conservación preventiva: comunicar esta recomendación y distinguir precios referenciales de tarifa aprobada. Referencias técnicas: https://www.sensorpush.com/products/p/htp-xw y https://www.sensorpush.com/products/p/g2-wifi-gateway. Fuente comercial: aprobación humana de dirección de INSTITUVA, 2026-12-09. Estado: recomendación y tarifa aprobadas; integración pendiente, sin cambios operacionales ni datos de museo.
+
 ---
 
 # 10. INVENTARIO ADMINISTRATIVO
