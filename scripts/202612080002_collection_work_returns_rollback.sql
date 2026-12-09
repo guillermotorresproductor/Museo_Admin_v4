@@ -17,7 +17,7 @@ drop function if exists public.collection_return_document(uuid);
 drop function if exists public.collection_formalize_work_return(uuid, bigint, text, jsonb, text, jsonb);
 drop function if exists public.collection_authorize_work_return(uuid, bigint, text);
 drop function if exists public.collection_prepare_work_return(uuid, text, text, text, text, text, text, text, text, text, jsonb);
-drop function if exists public.collection_update_work_return(uuid, bigint, text, text, text, text, text, text, text, jsonb);
+drop function if exists public.collection_update_work_return(uuid, bigint, text, text, text, text, text, text, text, text, jsonb);
 drop function if exists public.collection_return_case(uuid);
 drop trigger if exists collection_return_authorizations_no_rewrite on public.collection_return_authorizations;
 drop function if exists public.collection_return_authorizations_immutable();

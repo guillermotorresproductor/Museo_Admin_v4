@@ -1,6 +1,6 @@
 # Suscripciones por museo y devolución de obras
 
-Estado: preparado sobre `origin/main` `5117ccfd61ddcfa069616f6f2724eb79110cb472`. No aplicado en producción. ADR-011 permanece pendiente de aprobación técnica.
+Estado: ADR-011 aprobada técnicamente el 8 de diciembre de 2026, sobre `origin/main` `5117ccfd61ddcfa069616f6f2724eb79110cb472`. La recuperación anterior a la migración es el respaldo lógico de ese día. El script de `202612080003` se niega a deshacer las correcciones de gobernanza.
 
 La programación recuperada está en `68970cf` y `83633c4`, rama `feat/subscriptions-and-work-returns`, con punto de recuperación `recovery/subscriptions-83633c4-20261208`. Esos commits se construyeron sobre `f8e12ba`. Esta entrega no los mueve. Los archivos compartidos se integraron sobre la versión vigente de main. No se sustituyó `js/app.js` ni ningún otro archivo compartido por su versión antigua.
 

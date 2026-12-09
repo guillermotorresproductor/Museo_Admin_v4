@@ -132,7 +132,7 @@ La integracion con QuickBooks debe hacerse posteriormente con backend seguro y O
 
 ## ADR-011 - Suscripciones por museo y devolución de custodia
 
-Estado: Pendiente de aprobación técnica
+Estado: Aprobada técnicamente el 8 de diciembre de 2026
 
 Contexto:
 Cada museo necesita un plan comercial y un cupo de empleados verificados en el servidor. Las colecciones necesitan documentar la entrega de una obra a su propietario sin reconstruir el expediente de ingreso.
