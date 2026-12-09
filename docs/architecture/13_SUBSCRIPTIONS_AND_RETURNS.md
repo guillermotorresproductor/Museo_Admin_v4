@@ -36,4 +36,4 @@ Una entrega parcial exige el nombre del componente, no puede repetirlo y no pued
 
 ## Lo que esta entrega no hace
 
-No ejecuta las migraciones. No hay, en este entorno, una base aislada identificada para datos ficticios. Los scripts de reversa de `202612080001` y `202612080002` no deben ejecutarse mientras `202612080003` esté aplicada. El script de `202612080003` se niega a restaurar el acceso heredado para museos nuevos o una facultad técnica de disposición.
+Las migraciones `202612080001`, `202612080002` y `202612080003` se aplicaron juntas en producción el 8 de diciembre de 2026, después del respaldo lógico verificado. El museo existente quedó en `legacy_access`, sin plan ni eventos comerciales, y sin expedientes de devolución. Los scripts de reversa de `202612080001` y `202612080002` no deben ejecutarse mientras `202612080003` esté aplicada. El script de `202612080003` se niega a restaurar el acceso heredado para museos nuevos o una facultad técnica de disposición. La recuperación anterior a esta aplicación es el respaldo de ese día.
