@@ -19,6 +19,15 @@
           <h2 id="subscription-title">Cuenta INSTITUVA</h2>
           <div id="subscription-state">Cargando la suscripción del museo…</div>
         </section>
+        <form id="subscription-language" class="account-language" hidden>
+          <label class="field" for="subscription-language-choice"><span>Idioma de esta cuenta</span>
+            <select id="subscription-language-choice" name="language">
+              <option value="es">Español</option>
+              <option value="en">English</option>
+            </select>
+          </label>
+          <button class="button secondary" type="submit">Guardar idioma</button>
+        </form>
         <details class="card panel account-technical" id="subscription-technical" hidden>
           <summary>Administración técnica de la suscripción</summary>
         <section class="card panel" id="subscription-change" hidden aria-labelledby="subscription-change-title">
@@ -39,7 +48,7 @@
               <label class="field" for="subscription-seats"><span>Empleados activos incluidos</span>
                 <input id="subscription-seats" name="seats" type="number" min="1" step="1">
               </label>
-              <p>Empresarial comienza en $2,500. Si el cupo queda vacío, el servidor no autoriza altas ilimitadas: las altas siguen detenidas hasta registrar el número contratado.</p>
+              <p>Empresarial comienza en $2,500. El cupo contratado es obligatorio. Si queda vacío, o si los empleados activos lo exceden, el servidor no registra el cambio.</p>
             </div>
             <label class="field" for="subscription-reason"><span>Motivo del cambio *</span>
               <textarea id="subscription-reason" name="reason" required minlength="3" maxlength="2000" rows="3"></textarea>
@@ -63,6 +72,34 @@
             <button class="button" type="submit">Vincular referencia</button>
           </form>
         </section>
+        <section class="card panel" id="subscription-manual" hidden aria-labelledby="subscription-manual-title">
+          <h2 id="subscription-manual-title">Factura institucional</h2>
+          <p>Cheque o transferencia, con el documento original. Usa el mismo catálogo. No crea un movimiento de Finanzas ni un cobro de Stripe.</p>
+          <form id="subscription-manual-form">
+            <label class="field" for="subscription-manual-channel"><span>Canal</span>
+              <select id="subscription-manual-channel" name="channel" required>
+                <option value="check">Cheque</option>
+                <option value="transfer">Transferencia</option>
+              </select>
+            </label>
+            <label class="field" for="subscription-manual-amount"><span>Importe en centavos, según el catálogo</span>
+              <input id="subscription-manual-amount" name="amount" type="number" min="100000" step="1" required>
+            </label>
+            <label class="field" for="subscription-manual-period"><span>Mes cubierto</span>
+              <input id="subscription-manual-period" name="period" type="month" required>
+            </label>
+            <label class="field" for="subscription-manual-reference"><span>Número de cheque o referencia de transferencia</span>
+              <input id="subscription-manual-reference" name="reference" required minlength="3" maxlength="80">
+            </label>
+            <label class="field" for="subscription-manual-file"><span>Documento original</span>
+              <input id="subscription-manual-file" name="original" type="file" accept="application/pdf,image/jpeg,image/png" required>
+            </label>
+            <label class="field" for="subscription-manual-reason"><span>Motivo *</span>
+              <textarea id="subscription-manual-reason" name="reason" required minlength="3" maxlength="2000" rows="2"></textarea>
+            </label>
+            <button class="button" type="submit">Registrar la factura</button>
+          </form>
+        </section>
         <p id="subscription-message" role="status"></p>
         </details>
       </main>
@@ -72,8 +109,9 @@
   <script src="js/config.js"></script>
   <script src="js/time-format.js?v=us-time-20261028"></script>
   <script src="js/services/supabase.js?v=module-profiles-20260918"></script>
+  <script src="js/i18n.js?v=20261211.1"></script>
   <script src="js/subscription-catalog.js?v=20261211.1"></script>
-  <script src="js/subscriptions.js?v=account-20261211-2"></script>
+  <script src="js/subscriptions.js?v=account-20261211-3"></script>
   <script src="js/app.js?v=account-20261211"></script>
 </body>
 </html>

@@ -79,6 +79,27 @@ Deno.serve(async (req) => {
   const admin = createClient(supabaseUrl, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+  if (event.type === "invoice.finalized" || event.type === "invoice.paid" || event.type === "invoice.voided") {
+    const amount = event.type === "invoice.paid" ? object.amount_paid : object.amount_due;
+    const issued = typeof object.created === "number"
+      ? new Date(object.created * 1000).toISOString().slice(0, 10)
+      : null;
+    const { data, error } = await admin.rpc("subscription_record_stripe_invoice", {
+      p_event_id: event.id,
+      p_event_type: event.type,
+      p_invoice_id: typeof object.id === "string" ? object.id : null,
+      p_subscription_id: typeof object.subscription === "string" ? object.subscription : null,
+      p_customer_id: typeof object.customer === "string" ? object.customer : null,
+      p_status: typeof object.status === "string" ? object.status : null,
+      p_amount_cents: Number.isInteger(amount) ? amount : null,
+      p_currency: typeof object.currency === "string" ? object.currency : null,
+      p_museum_id: museumId,
+      p_issued_on: issued,
+      p_payload_sha256: await sha256(payload),
+    });
+    if (error) return json({ error: "No se pudo registrar el evento." }, 400);
+    return json(data);
+  }
   const { data, error } = await admin.rpc("subscription_apply_stripe_event", {
     p_event_id: event.id,
     p_event_type: event.type || "",

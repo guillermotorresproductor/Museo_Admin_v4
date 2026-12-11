@@ -18,6 +18,10 @@ Estado: política aprobada por el propietario; implementación por fases; no equ
 - No depender de traducción del navegador. No publicar módulos con claves faltantes o mezcla lingüística accidental. Probar todos los idiomas habilitados, incluyendo errores, textos dinámicos y formatos, sin alterar comportamiento ni permisos.
 - El módulo de Cuenta en este PR todavía utiliza textos españoles; no se afirma que el motor global, persistencia, traducciones completas o contexto IA estén implementados.
 
+## Fase de programación 2026-12-11b
+
+La migración `202612110001` escribe el catálogo de módulos, el bloqueo transaccional de reducción, las facturas institucionales y la preferencia de idioma. `202612110002` añade el canal Stripe y el canal de cheque o transferencia sobre el mismo catálogo, con el documento original inmutable y una bitácora. Un periodo abierto no admite una segunda factura. Ninguna de las dos escribe en Finanzas. `202612110003` aplica la misma decisión de plan a las rentas guardadas en `app_records` y no reescribe ni borra filas existentes. No asigna Esencial y no modifica una cuenta real de Stripe. El motor lingüístico cubre la superficie Cuenta; el resto permanece en español hasta tener catálogo completo. INSTITUVA AI recibe el contexto de solo lectura cuando la función existe.
+
 ## Puertas antes de producción
 
 Pruebas de regresión sintéticas y de permisos por museo; revisión de diferencias comerciales y módulos usados, límites concurrentes, reducción, facturación, idioma y accesibilidad; respaldo y reversión verificados; validación de despliegue. No aplicar migraciones, modificar Stripe ni convertir acceso heredado desde este PR. Verificar evidencia de almacenamiento, SLA y respaldos antes de afirmar prestaciones. No conectar datos de prueba a producción.
