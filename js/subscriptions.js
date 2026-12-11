@@ -16,13 +16,11 @@ function subscriptionMessage(error) {
 }
 
 // Prices and seat limits are always supplied by subscription_snapshot.
-const accountBaseModules = ['Panel principal', 'Recursos Humanos', 'Finanzas', 'Colecciones museográficas', 'Inventario de equipos', 'Mi Espacio', 'Membresías', 'Calendario de eventos', 'Notificaciones', 'Formularios y papelería'];
-const accountAdditionalModules = ['Renta de espacios', 'Calendario de ujieres', 'Mantenimiento', 'Boletín institucional'];
-const accountPlanDescriptions = Object.freeze({
-  esencial: { agents: '1 agente IA', storage: '50 GB', support: 'Estándar', setup: '$1,000' },
-  profesional: { agents: '3 agentes IA', storage: '250 GB', support: 'Prioritario', setup: '$1,500' },
-  empresarial: { agents: 'Agentes IA personalizados', storage: 'Desde 500 GB', support: 'Especializado', setup: 'Desde $3,000' }
-});
+// Generated commercial manifest (version pinned); runtime price/capacity remain server-authoritative.
+const accountPlanDescriptions = Object.fromEntries(instituvaSubscriptionCatalog.plans.map(p => [p.code, p]));
+const accountModuleLabels = codes => codes.map(code => instituvaSubscriptionCatalog.modules[code].es);
+const accountBaseModules = accountModuleLabels(accountPlanDescriptions.esencial.modules);
+const accountAdditionalModules = accountModuleLabels(accountPlanDescriptions.profesional.modules.filter(code => !accountPlanDescriptions.esencial.modules.includes(code)));
 const accountStatusLabels = Object.freeze({ active: 'Activa', pending: 'Pendiente de activación', past_due: 'Pago vencido', canceled: 'Inactiva', legacy_access: 'Acceso heredado · sin plan asignado', unsubscribed: 'Sin suscripción' });
 let accountSnapshot = null;
 function accountElement(tag, value, className) {
@@ -73,11 +71,16 @@ function renderSubscription(state) {
     return;
   }
   if (selected) {
-    const description = accountPlanDescriptions[selected.code];
+    const description = accountPlanDescriptions[selected.code].labels.es;
     const active = state.plan_code === selected.code;
+    const expected = accountPlanDescriptions[selected.code];
+    if (selected.monthly_amount_cents !== expected.monthlyCents || selected.employee_limit !== expected.employeeLimit || (selected.currency && selected.currency !== instituvaSubscriptionCatalog.currency)) {
+      host.append(accountElement('p', 'El catálogo comercial requiere conciliación con el servidor. Consulta con INSTITUVA antes de cambiar de plan.'));
+      return;
+    }
     const summary = accountElement('div', null, 'account-summary');
     const price = selected.code === 'empresarial' ? (active && state.monthly_amount_cents != null ? subscriptionMoney(state.monthly_amount_cents) : 'Desde ' + subscriptionMoney(selected.monthly_amount_cents)) : subscriptionMoney(selected.monthly_amount_cents);
-    summary.append(accountField('Mensualidad', price + ' / mes'), accountField('Empleados', selected.employee_limit == null ? (active && state.employee_limit != null ? 'Hasta ' + state.employee_limit : 'Según contrato') : 'Hasta ' + selected.employee_limit), accountField('Agentes IA', description.agents), accountField('Almacenamiento', description.storage), accountField('Soporte técnico', description.support), accountField('Implementación inicial', description.setup));
+    summary.append(accountField('Mensualidad', price + ' / mes'), accountField('Empleados', selected.employee_limit == null ? (active && state.employee_limit != null ? 'Hasta ' + state.employee_limit : 'Según contrato') : 'Hasta ' + selected.employee_limit), accountField('Agentes IA', description.agents), accountField('Almacenamiento', description.storage), accountField('Soporte técnico', description.support), accountField('Respuesta inicial anunciada', description.response), accountField('Respaldo anunciado', description.backup), accountField('Implementación inicial', description.setup));
     host.append(summary, accountElement('h3', 'Módulos incluidos en el catálogo comercial'));
     const list = accountElement('ul', null, 'account-features');
     const modules = selected.code === 'esencial' ? accountBaseModules : [...accountBaseModules, ...accountAdditionalModules];
