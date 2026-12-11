@@ -49,7 +49,7 @@ test('details and billing only read, not a fabricated invoice',()=>{
   assert.equal(flatten(host).find(e=>e.className==='account-features').children.length,15);
   location.hash='#empresarial';render(state);
   assert.match(host.textContent,/Configuración personalizada/);
-  location.hash='#facturacion';render(state);
+  location.hash='#facturacion';render({...state,billing_visible:true});
   assert.match(host.textContent,/No hay facturas institucionales registradas/);
   assert.doesNotMatch(host.textContent,/pendiente de integración|invoice\.pdf|simula un cargo/i);
   assert.match(host.textContent,/Estado de factura/);
@@ -85,16 +85,21 @@ test('english account copy stays complete and does not invent an invoice',()=>{
   render({...state,language:'en',employee_limit:10});
   assert.match(host.textContent,/9 of 10/);
   location.hash='#facturacion';
-  render({...state,language:'en',invoices:[]});
+  render({...state,language:'en',billing_visible:true,invoices:[]});
   assert.match(host.textContent,/No institutional invoices are registered/);
   assert.match(host.textContent,/Invoice status/);
 });
 test('a check invoice is labeled without becoming a finance entry',()=>{
   const {render,state,host,location}=setup();
   location.hash='#facturacion';
-  render({...state,invoices:[{status:'pending',amount_cents:100000,plan_code:'esencial',issued_on:'2026-12-01',reconciliation:'matched',payment_channel:'check',reference:'CHK-100'}]});
+  render({...state,billing_visible:true,invoices:[{id:'11111111-1111-4111-8111-111111111111',status:'pending',amount_cents:100000,plan_code:'esencial',issued_on:'2026-02-15',period_month:'2026-01-01',reconciliation:'matched',payment_channel:'check',reference:'CHK-100',has_original:true}]});
   assert.match(host.textContent,/Cheque/);
   assert.match(host.textContent,/Pendiente/);
+  assert.match(host.textContent,/2026-02-15/);
+  assert.match(host.textContent,/2026-01-01/);
+  assert.match(host.textContent,/Ver factura/);
+  assert.match(script,/subscription_invoice_original/);
+  assert.doesNotMatch(script,/\/object\/public|storage\.googleapis|stripe\.com/i);
   assert.doesNotMatch(host.textContent,/finance_records|movimiento de Finanzas/);
 });
 test('a server module list that disagrees with the catalog fails closed',()=>{

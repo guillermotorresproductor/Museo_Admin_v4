@@ -15,26 +15,26 @@
       <header class="site-header" data-header></header>
       <main class="page-content">
         <section class="card panel account-panel" aria-labelledby="subscription-title">
-          <p class="account-kicker">INSTITUVA · Plataforma de Gestión Institucional</p>
-          <h2 id="subscription-title">Cuenta INSTITUVA</h2>
-          <div id="subscription-state">Cargando la suscripción del museo…</div>
+          <p class="account-kicker" data-i18n="kicker">INSTITUVA · Plataforma de Gestión Institucional</p>
+          <h2 id="subscription-title" data-i18n="accountTitle">Cuenta INSTITUVA</h2>
+          <div id="subscription-state" data-i18n="loading">Cargando la suscripción del museo…</div>
         </section>
         <form id="subscription-language" class="account-language" hidden>
-          <label class="field" for="subscription-language-choice"><span>Idioma de esta cuenta</span>
+          <label class="field" for="subscription-language-choice"><span data-i18n="languageLabel">Idioma de esta cuenta</span>
             <select id="subscription-language-choice" name="language">
               <option value="es">Español</option>
               <option value="en">English</option>
             </select>
           </label>
-          <button class="button secondary" type="submit">Guardar idioma</button>
+          <button class="button secondary" type="submit" data-i18n="saveLanguage">Guardar idioma</button>
         </form>
         <details class="card panel account-technical" id="subscription-technical" hidden>
-          <summary>Administración técnica de la suscripción</summary>
+          <summary data-i18n="technicalSummary">Administración técnica de la suscripción</summary>
         <section class="card panel" id="subscription-change" hidden aria-labelledby="subscription-change-title">
-          <h2 id="subscription-change-title">Cambiar el plan</h2>
-          <p>El cambio no elimina empleados, documentos ni expedientes. No crea un cobro en Stripe.</p>
+          <h2 id="subscription-change-title" data-i18n="changeTitle">Cambiar el plan</h2>
+          <p data-i18n="changeHelp">El cambio no elimina empleados, documentos ni expedientes. No crea un cobro en Stripe.</p>
           <form id="subscription-form">
-            <label class="field" for="subscription-plan"><span>Plan</span>
+            <label class="field" for="subscription-plan"><span data-i18n="planLabel">Plan</span>
               <select id="subscription-plan" name="plan" required>
                 <option value="esencial">Esencial</option>
                 <option value="profesional">Profesional</option>
@@ -42,62 +42,65 @@
               </select>
             </label>
             <div id="subscription-enterprise" hidden>
-              <label class="field" for="subscription-monthly"><span>Mensualidad contratada, en centavos de dólar</span>
+              <label class="field" for="subscription-monthly"><span data-i18n="monthlyCents">Mensualidad contratada, en centavos de dólar</span>
                 <input id="subscription-monthly" name="monthly" type="number" min="250000" step="1">
               </label>
-              <label class="field" for="subscription-seats"><span>Empleados activos incluidos</span>
+              <label class="field" for="subscription-seats"><span data-i18n="seatsIncluded">Empleados activos incluidos</span>
                 <input id="subscription-seats" name="seats" type="number" min="1" step="1">
               </label>
-              <p>Empresarial comienza en $2,500. El cupo contratado es obligatorio. Si queda vacío, o si los empleados activos lo exceden, el servidor no registra el cambio.</p>
+              <p data-i18n="enterpriseHelp">Empresarial comienza en $2,500. El cupo contratado es obligatorio. Si queda vacío, o si los empleados activos lo exceden, el servidor no registra el cambio.</p>
             </div>
-            <label class="field" for="subscription-reason"><span>Motivo del cambio *</span>
+            <label class="field" for="subscription-reason"><span data-i18n="reasonChange">Motivo del cambio *</span>
               <textarea id="subscription-reason" name="reason" required minlength="3" maxlength="2000" rows="3"></textarea>
             </label>
-            <button class="button" type="submit">Registrar el cambio</button>
+            <button class="button" type="submit" data-i18n="saveChange">Registrar el cambio</button>
           </form>
         </section>
         <section class="card panel" id="subscription-link" hidden aria-labelledby="subscription-link-title">
-          <h2 id="subscription-link-title">Vincular la referencia de Stripe</h2>
-          <p>Guarda el identificador ya existente. No crea ni modifica un cobro.</p>
+          <h2 id="subscription-link-title" data-i18n="linkTitle">Vincular la referencia de Stripe</h2>
+          <p data-i18n="linkHelp">Guarda el identificador ya existente. No crea ni modifica un cobro.</p>
           <form id="subscription-link-form">
-            <label class="field" for="subscription-customer"><span>Cliente de Stripe</span>
+            <label class="field" for="subscription-customer"><span data-i18n="stripeCustomer">Cliente de Stripe</span>
               <input id="subscription-customer" name="customer" required pattern="cus_[A-Za-z0-9]+">
             </label>
-            <label class="field" for="subscription-stripe"><span>Suscripción de Stripe</span>
+            <label class="field" for="subscription-stripe"><span data-i18n="stripeSubscription">Suscripción de Stripe</span>
               <input id="subscription-stripe" name="subscription" required pattern="sub_[A-Za-z0-9]+">
             </label>
-            <label class="field" for="subscription-link-reason"><span>Motivo *</span>
+            <label class="field" for="subscription-link-reason"><span data-i18n="reasonRequired">Motivo *</span>
               <textarea id="subscription-link-reason" name="reason" required minlength="3" maxlength="2000" rows="2"></textarea>
             </label>
-            <button class="button" type="submit">Vincular referencia</button>
+            <button class="button" type="submit" data-i18n="linkButton">Vincular referencia</button>
           </form>
         </section>
         <section class="card panel" id="subscription-manual" hidden aria-labelledby="subscription-manual-title">
-          <h2 id="subscription-manual-title">Factura institucional</h2>
-          <p>Cheque o transferencia, con el documento original. Usa el mismo catálogo. No crea un movimiento de Finanzas ni un cobro de Stripe.</p>
+          <h2 id="subscription-manual-title" data-i18n="manualTitle">Factura institucional</h2>
+          <p data-i18n="manualHelp">Cheque o transferencia, con el documento original. Usa el mismo catálogo. No crea un movimiento de Finanzas ni un cobro de Stripe.</p>
           <form id="subscription-manual-form">
-            <label class="field" for="subscription-manual-channel"><span>Canal</span>
+            <label class="field" for="subscription-manual-channel"><span data-i18n="channelLabel">Canal</span>
               <select id="subscription-manual-channel" name="channel" required>
-                <option value="check">Cheque</option>
-                <option value="transfer">Transferencia</option>
+                <option value="check" data-i18n="channelCheck">Cheque</option>
+                <option value="transfer" data-i18n="channelTransfer">Transferencia</option>
               </select>
             </label>
-            <label class="field" for="subscription-manual-amount"><span>Importe en centavos, según el catálogo</span>
+            <label class="field" for="subscription-manual-amount"><span data-i18n="amountCents">Importe en centavos, según el catálogo</span>
               <input id="subscription-manual-amount" name="amount" type="number" min="100000" step="1" required>
             </label>
-            <label class="field" for="subscription-manual-period"><span>Mes cubierto</span>
+            <label class="field" for="subscription-manual-period"><span data-i18n="periodCovered">Período facturado</span>
               <input id="subscription-manual-period" name="period" type="month" required>
             </label>
-            <label class="field" for="subscription-manual-reference"><span>Número de cheque o referencia de transferencia</span>
+            <label class="field" for="subscription-manual-issued"><span data-i18n="issuedOn">Fecha de emisión</span>
+              <input id="subscription-manual-issued" name="issued" type="date" required>
+            </label>
+            <label class="field" for="subscription-manual-reference"><span data-i18n="referenceLabel">Número de cheque o referencia de transferencia</span>
               <input id="subscription-manual-reference" name="reference" required minlength="3" maxlength="80">
             </label>
-            <label class="field" for="subscription-manual-file"><span>Documento original</span>
+            <label class="field" for="subscription-manual-file"><span data-i18n="originalDocument">Documento original</span>
               <input id="subscription-manual-file" name="original" type="file" accept="application/pdf,image/jpeg,image/png" required>
             </label>
-            <label class="field" for="subscription-manual-reason"><span>Motivo *</span>
+            <label class="field" for="subscription-manual-reason"><span data-i18n="reasonRequired">Motivo *</span>
               <textarea id="subscription-manual-reason" name="reason" required minlength="3" maxlength="2000" rows="2"></textarea>
             </label>
-            <button class="button" type="submit">Registrar la factura</button>
+            <button class="button" type="submit" data-i18n="registerInvoice">Registrar la factura</button>
           </form>
         </section>
         <p id="subscription-message" role="status"></p>
@@ -109,9 +112,9 @@
   <script src="js/config.js"></script>
   <script src="js/time-format.js?v=us-time-20261028"></script>
   <script src="js/services/supabase.js?v=module-profiles-20260918"></script>
-  <script src="js/i18n.js?v=20261211.1"></script>
+  <script src="js/i18n.js?v=20261211.2"></script>
   <script src="js/subscription-catalog.js?v=20261211.1"></script>
-  <script src="js/subscriptions.js?v=account-20261211-3"></script>
+  <script src="js/subscriptions.js?v=account-20261211-4"></script>
   <script src="js/app.js?v=account-20261211"></script>
 </body>
 </html>

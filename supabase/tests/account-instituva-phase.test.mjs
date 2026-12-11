@@ -112,6 +112,20 @@ test('las rentas de app_records usan la decisión del plan y el cambio de plan q
   assert.doesNotMatch(read('js/subscriptions.js'), /\/rest\/v1\/museum_subscriptions/);
 });
 
+test('la facturación no sale en el snapshot ni en la IA sin permiso, y el período no copia la emisión', () => {
+  const disclosure = read('supabase/migrations/202612110004_billing_disclosure_and_dates.sql');
+  assert.match(disclosure, /v_billing := public.has_permission\('system.configure'\) is true/);
+  assert.match(disclosure, /p_period_month <> date_trunc\('month', p_period_month\)::date/);
+  assert.match(disclosure, /p_issued_on/);
+  assert.doesNotMatch(disclosure, /date_trunc\('month', coalesce\(p_issued_on/);
+  const ai = disclosure.slice(disclosure.indexOf('function public.instituva_ai_account_context'));
+  assert.match(ai, /commercial_disclosed/);
+  assert.doesNotMatch(ai, /subscription_invoices|stripe_invoice_id|original_base64|document_sha256/);
+  assert.match(read('supabase/functions/stripe-subscription-webhook/index.ts'), /p_period_month/);
+  assert.match(read('js/subscriptions.js'), /subscription_invoice_original/);
+  assert.doesNotMatch(read('js/subscriptions.js'), /\/object\/public/);
+});
+
 test('el idioma y la IA usan la preferencia del servidor', () => {
   assert.match(migration, /preferred_language/);
   assert.match(migration, /function public.language_resolve/);

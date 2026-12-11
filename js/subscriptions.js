@@ -4,21 +4,29 @@ function subscriptionMoney(cents, language) {
 }
 
 function subscriptionMessage(error) {
+  const language = accountLanguage(accountSnapshot || { language: document.documentElement && document.documentElement.lang });
   const text = String(error?.message || error || '');
-  if (text.includes('ENTERPRISE_MINIMUM')) return 'Empresarial se contrata desde $2,500.';
-  if (text.includes('EMPLOYEE_LIMIT_UNSET')) return 'Empresarial no tiene todavía el cupo contratado. No hay altas hasta registrarlo.';
-  if (text.includes('SUBSCRIPTION_DOWNGRADE_CAPACITY')) return 'El cupo solicitado es inferior al número de empleados activos o no se pudo verificar. No se registró el cambio.';
-  if (text.includes('LEGACY_PLAN_COMPATIBILITY_REQUIRED')) return 'Esencial no se asigna a un acceso heredado hasta validar la compatibilidad operacional. No se registró el cambio.';
-  if (text.includes('SUBSCRIPTION_MODULE_BLOCKED')) return 'El plan vigente no incluye ese módulo. El servidor no registró la operación.';
-  if (text.includes('SUBSCRIPTION_INVOICE_DUPLICATE')) return 'Ese periodo ya tiene una factura comercial abierta. No se registró otra.';
-  if (text.includes('SUBSCRIPTION_CHANNEL_FORBIDDEN')) return 'Esa factura pertenece a la otra modalidad. No se mezcló el pago.';
-  if (text.includes('SUBSCRIPTION_CATALOG_MISMATCH')) return 'El catálogo requiere conciliación. No se registró el cambio.';
-  if (text.includes('SUBSCRIPTION_PLAN_UNKNOWN')) return 'El plan no está en el catálogo autorizado.';
-  if (text.includes('SUBSCRIPTION_REASON_REQUIRED')) return 'Indique el motivo del cambio.';
-  if (text.includes('SUBSCRIPTION_FORBIDDEN')) return 'Solo el acceso técnico autorizado de INSTITUVA IT puede cambiar el plan.';
-  if (text.includes('SUBSCRIPTION_PLAN_REQUIRED')) return 'Primero hay que registrar un plan. El acceso heredado no se vincula solo.';
-  if (text.includes('STRIPE_REFERENCE_INVALID')) return 'La referencia de Stripe no tiene el formato esperado.';
-  return text || 'No se pudo completar la operación de suscripción.';
+  const codes = [
+    ['ENTERPRISE_MINIMUM', 'errEnterpriseMinimum'],
+    ['EMPLOYEE_LIMIT_UNSET', 'errEmployeeLimitUnset'],
+    ['SUBSCRIPTION_DOWNGRADE_CAPACITY', 'errDowngrade'],
+    ['LEGACY_PLAN_COMPATIBILITY_REQUIRED', 'errLegacy'],
+    ['SUBSCRIPTION_MODULE_BLOCKED', 'errModule'],
+    ['SUBSCRIPTION_INVOICE_DUPLICATE', 'errDuplicate'],
+    ['SUBSCRIPTION_CHANNEL_FORBIDDEN', 'errChannel'],
+    ['SUBSCRIPTION_CATALOG_MISMATCH', 'errCatalog'],
+    ['SUBSCRIPTION_PLAN_UNKNOWN', 'errPlanUnknown'],
+    ['SUBSCRIPTION_REASON_REQUIRED', 'errReason'],
+    ['SUBSCRIPTION_FORBIDDEN', 'errForbidden'],
+    ['SUBSCRIPTION_PLAN_REQUIRED', 'errPlanRequired'],
+    ['STRIPE_REFERENCE_INVALID', 'errStripeReference'],
+    ['INVOICE_DOCUMENT_INVALID', 'errInvoiceInvalid'],
+    ['INVOICE_PERIOD_INVALID', 'errInvoiceDate'],
+    ['INVOICE_DATE_INVALID', 'errInvoiceDate'],
+    ['SUBSCRIPTION_INVOICE_NOT_FOUND', 'errInvoiceMissing']
+  ];
+  for (const [code, key] of codes) if (text.includes(code)) return accountText(language, key);
+  return accountText(language, 'errGeneric');
 }
 
 // Prices and seat limits are always supplied by subscription_snapshot.
@@ -58,17 +66,37 @@ function accountField(label, value) {
   cell.append(accountElement('span', label), accountElement('strong', value));
   return cell;
 }
+function applyAccountChrome(language) {
+  if (document.documentElement) document.documentElement.lang = language;
+  const title = document.querySelector('title');
+  if (title) title.textContent = accountText(language, 'pageTitle');
+  if (typeof document.querySelectorAll !== 'function') return;
+  for (const node of document.querySelectorAll('[data-i18n]')) {
+    node.textContent = accountText(language, node.getAttribute('data-i18n'));
+  }
+}
+async function accountOpenOriginal(invoiceId) {
+  const file = await supabasePost('/rest/v1/rpc/subscription_invoice_original', { p_invoice_id: invoiceId });
+  if (!file || typeof file.original_base64 !== 'string' || !file.media_type) throw new Error('SUBSCRIPTION_INVOICE_NOT_FOUND');
+  const binary = atob(file.original_base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  const url = URL.createObjectURL(new Blob([bytes], { type: file.media_type }));
+  const opened = window.open(url, '_blank', 'noopener,noreferrer');
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  if (!opened) throw new Error('viewInvoiceBlocked');
+}
 function accountInvoiceRows(host, language, invoices) {
   const table = accountElement('table', null, 'account-invoices');
   const header = table.createTHead().insertRow();
-  for (const name of ['invoicePlan', 'invoiceDate', 'invoicePrice', 'invoiceChannel', 'invoiceState', 'invoiceDocument']) {
+  for (const name of ['invoicePlan', 'invoiceIssued', 'invoicePeriod', 'invoicePrice', 'invoiceChannel', 'invoiceState', 'invoiceDocument']) {
     const th = accountElement('th', accountText(language, name)); th.scope = 'col'; header.append(th);
   }
   const body = table.createTBody();
   const rows = Array.isArray(invoices) ? invoices : [];
   if (!rows.length) {
     const td = body.insertRow().insertCell();
-    td.colSpan = 6;
+    td.colSpan = 7;
     td.textContent = accountText(language, 'invoiceEmpty');
   } else {
     const channelKey = { stripe: 'channelStripe', check: 'channelCheck', transfer: 'channelTransfer' };
@@ -79,10 +107,25 @@ function accountInvoiceRows(host, language, invoices) {
       const plan = accountPlanDescriptions[invoice.plan_code];
       row.insertCell().textContent = plan ? plan.labels[language].name : accountText(language, 'invoiceUnknownPlan');
       row.insertCell().textContent = invoice.issued_on || accountText(language, 'unavailable');
+      row.insertCell().textContent = invoice.period_month || accountText(language, 'unavailable');
       row.insertCell().textContent = subscriptionMoney(invoice.amount_cents, language);
       row.insertCell().textContent = accountText(language, channelKey[invoice.payment_channel] || 'invoiceUnknownPlan');
-      row.insertCell().textContent = accountText(language, statusKey[invoice.status] || 'stateUnavailable');
-      row.insertCell().textContent = accountText(language, reconciliationKey[invoice.reconciliation] || 'invoiceMismatch');
+      row.insertCell().textContent = accountText(language, statusKey[invoice.status] || 'stateUnavailable') + ' · ' + accountText(language, reconciliationKey[invoice.reconciliation] || 'invoiceMismatch');
+      const documentCell = row.insertCell();
+      if (invoice.id && invoice.has_original === true) {
+        const button = accountElement('button', accountText(language, 'viewInvoice'), 'button secondary');
+        button.type = 'button';
+        button.addEventListener('click', () => {
+          accountOpenOriginal(invoice.id).catch((error) => {
+            const message = document.querySelector('#subscription-message');
+            if (!message) return;
+            message.textContent = error && error.message === 'viewInvoiceBlocked'
+              ? accountText(language, 'viewInvoiceBlocked')
+              : subscriptionMessage(error);
+          });
+        });
+        documentCell.append(button);
+      } else documentCell.textContent = accountText(language, 'noOriginal');
     }
   }
   const wrap = accountElement('div', null, 'account-table-wrap');
@@ -93,7 +136,7 @@ function renderSubscription(state) {
   const host = document.querySelector('#subscription-state');
   if (!host) return;
   const language = accountLanguage(state);
-  if (document.documentElement) document.documentElement.lang = language;
+  applyAccountChrome(language);
   if (typeof currentPermissionsLoaded !== 'boolean' || !currentPermissionsLoaded || typeof hasPermission !== 'function' || !hasPermission('system.configure')) {
     accountSnapshot = null;
     host.textContent = accountText(language, 'forbidden');
@@ -116,6 +159,10 @@ function renderSubscription(state) {
   if (title) title.textContent = selected ? accountText(language, 'planTitle') + (accountPlanDescriptions[selected.code].labels[language].name) : billing ? accountText(language, 'billingTitle') : accountText(language, 'accountTitle');
   if (selected || billing) host.append(accountLink(accountText(language, 'back'), '#cuenta'));
   if (billing) {
+    if (state.billing_visible !== true) {
+      host.append(accountElement('p', accountText(language, 'forbidden')));
+      return;
+    }
     const summary = accountElement('div', null, 'account-summary');
     summary.append(accountField(accountText(language, 'contractedPlan'), state.plan_name || accountText(language, 'unassigned')), accountField(accountText(language, 'subscription'), accountStatusLabel(language, state.status)));
     host.append(summary, accountElement('h3', accountText(language, 'invoiceHistory')));
@@ -225,7 +272,7 @@ function bindSubscriptionAdmin() {
       await supabasePost('/rest/v1/rpc/language_set_preference', { p_language: form.elements.language.value });
       const state = await loadSubscription();
       renderSubscription(state);
-      say(state.language === 'en' ? 'Language saved for this profile.' : 'El idioma quedó guardado en el perfil.');
+      say(accountText(accountLanguage(state), 'languageSaved'));
     } catch (error) {
       say(subscriptionMessage(error));
     }
@@ -257,7 +304,7 @@ function bindSubscriptionAdmin() {
         p_reason: form.elements.reason.value.trim()
       });
       renderSubscription(state);
-      say('El servidor registró el cambio. No se eliminó ningún expediente.');
+      say(accountText(accountLanguage(state), 'changeSaved'));
     } catch (error) {
       say(subscriptionMessage(error));
     }
@@ -276,6 +323,7 @@ function bindSubscriptionAdmin() {
         p_channel: form.elements.channel.value,
         p_amount_cents: Number(form.elements.amount.value),
         p_period_month: form.elements.period.value + '-01',
+        p_issued_on: form.elements.issued.value,
         p_external_reference: form.elements.reference.value.trim(),
         p_filename: file.name,
         p_media_type: file.type,
@@ -283,7 +331,7 @@ function bindSubscriptionAdmin() {
         p_reason: form.elements.reason.value.trim()
       });
       renderSubscription(state);
-      say('La factura institucional quedó registrada. El documento original no se sustituye y no se mezcló con Finanzas.');
+      say(accountText(accountLanguage(state), 'invoiceSaved'));
     } catch (error) {
       say(subscriptionMessage(error));
     }
@@ -299,7 +347,7 @@ function bindSubscriptionAdmin() {
         p_reason: form.elements.reason.value.trim()
       });
       renderSubscription(state);
-      say('La referencia quedó vinculada. No se envió un cobro.');
+      say(accountText(accountLanguage(state), 'linkSaved'));
     } catch (error) {
       say(subscriptionMessage(error));
     }

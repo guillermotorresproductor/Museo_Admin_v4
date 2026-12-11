@@ -81,9 +81,20 @@ Deno.serve(async (req) => {
   });
   if (event.type === "invoice.finalized" || event.type === "invoice.paid" || event.type === "invoice.voided") {
     const amount = event.type === "invoice.paid" ? object.amount_paid : object.amount_due;
-    const issued = typeof object.created === "number"
-      ? new Date(object.created * 1000).toISOString().slice(0, 10)
+    const utcDate = (seconds: unknown) => typeof seconds === "number"
+      ? new Date(seconds * 1000).toISOString().slice(0, 10)
       : null;
+    const transitions = object.status_transitions && typeof object.status_transitions === "object"
+      ? object.status_transitions as Record<string, unknown>
+      : {};
+    const lines = object.lines && typeof object.lines === "object"
+      ? object.lines as { data?: Array<{ period?: { start?: unknown } }> }
+      : {};
+    const periodStart = typeof object.period_start === "number"
+      ? object.period_start
+      : lines.data?.[0]?.period?.start;
+    const periodDay = utcDate(periodStart);
+    const issued = utcDate(transitions.finalized_at) || utcDate(object.created);
     const { data, error } = await admin.rpc("subscription_record_stripe_invoice", {
       p_event_id: event.id,
       p_event_type: event.type,
@@ -95,6 +106,7 @@ Deno.serve(async (req) => {
       p_currency: typeof object.currency === "string" ? object.currency : null,
       p_museum_id: museumId,
       p_issued_on: issued,
+      p_period_month: periodDay ? `${periodDay.slice(0, 8)}01` : null,
       p_payload_sha256: await sha256(payload),
     });
     if (error) return json({ error: "No se pudo registrar el evento." }, 400);
