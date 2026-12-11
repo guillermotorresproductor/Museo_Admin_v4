@@ -15,50 +15,111 @@ function subscriptionMessage(error) {
   return text || 'No se pudo completar la operación de suscripción.';
 }
 
+// Prices and seat limits are always supplied by subscription_snapshot.
+const accountBaseModules = ['Panel principal', 'Recursos Humanos', 'Finanzas', 'Colecciones museográficas', 'Inventario de equipos', 'Mi Espacio', 'Membresías', 'Calendario de eventos', 'Notificaciones', 'Formularios y papelería'];
+const accountAdditionalModules = ['Renta de espacios', 'Calendario de ujieres', 'Mantenimiento', 'Boletín institucional'];
+const accountPlanDescriptions = Object.freeze({
+  esencial: { agents: '1 agente IA', storage: '50 GB', support: 'Estándar', setup: '$1,000' },
+  profesional: { agents: '3 agentes IA', storage: '250 GB', support: 'Prioritario', setup: '$1,500' },
+  empresarial: { agents: 'Agentes IA personalizados', storage: 'Desde 500 GB', support: 'Especializado', setup: 'Desde $3,000' }
+});
+const accountStatusLabels = Object.freeze({ active: 'Activa', pending: 'Pendiente de activación', past_due: 'Pago vencido', canceled: 'Inactiva', legacy_access: 'Acceso heredado · sin plan asignado', unsubscribed: 'Sin suscripción' });
+let accountSnapshot = null;
+function accountElement(tag, value, className) {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  if (value != null) el.textContent = String(value);
+  return el;
+}
+function accountLink(label, target, className) {
+  const link = accountElement('a', label, className || 'account-link');
+  link.href = target;
+  return link;
+}
+function accountField(label, value) {
+  const cell = accountElement('div', null, 'account-field');
+  cell.append(accountElement('span', label), accountElement('strong', value));
+  return cell;
+}
 function renderSubscription(state) {
   const host = document.querySelector('#subscription-state');
   if (!host) return;
-  const hiringReasons = {
-    EMPLOYEE_SEAT_LIMIT: 'El cupo de empleados activos está completo.',
-    SUBSCRIPTION_NOT_ACTIVE: 'La suscripción no está activa.',
-    EMPLOYEE_LIMIT_UNSET: 'Empresarial no tiene todavía el cupo contratado.'
-  };
-  const limit = state.employee_limit == null ? 'Según la configuración del contrato' : `Hasta ${state.employee_limit}`;
-  const rows = [
-    ['Estado', state.status === 'legacy_access' ? 'Acceso heredado, sin plan comercial asignado' : state.status === 'unsubscribed' ? 'Sin suscripción. Las altas están detenidas.' : (state.plan_name || state.status || 'Sin registro')],
-    ['Mensualidad', state.plan_code === 'empresarial' && state.monthly_amount_cents == null ? 'Desde $2,500' : subscriptionMoney(state.monthly_amount_cents)],
-    ['Empleados del plan', limit],
-    ['Empleados activos', String(state.active_employees ?? 0)],
-    ['Nuevas altas', state.hiring_allowed ? 'El servidor las admite' : (hiringReasons[state.hiring_block_reason] || state.hiring_block_reason || 'Detenidas por el servidor')],
-    ['Referencia de Stripe', state.stripe_linked ? 'Vinculada' : 'Sin vincular']
-  ];
+  accountSnapshot = state;
+  const catalog = Array.isArray(state.catalog) ? state.catalog.filter(p => Object.hasOwn(accountPlanDescriptions, p.code)) : [];
+  const title = document.querySelector('#subscription-title');
+  const route = location.hash.slice(1);
+  const selected = catalog.find(p => p.code === route);
+  const billing = route === 'facturacion';
+  const tech = document.querySelector('#subscription-technical');
+  if (tech) {
+    tech.hidden = typeof hasPermission !== 'function' || !hasPermission('system.configure') || !!selected || billing;
+    if (selected || billing) tech.open = false;
+  }
   host.replaceChildren();
-  const list = document.createElement('dl');
-  rows.forEach(([term, value]) => {
-    const row = document.createElement('div');
-    const label = document.createElement('dt');
-    label.textContent = term;
-    const detail = document.createElement('dd');
-    detail.textContent = value;
-    row.append(label, detail);
-    list.append(row);
-  });
-  host.append(list);
-  const catalog = document.createElement('h3');
-  catalog.textContent = 'Catálogo autorizado';
-  host.append(catalog);
-  const table = document.createElement('p');
-  table.textContent = (state.catalog || []).map((plan) => {
-    const seats = plan.employee_limit == null ? 'configuración personalizada' : `hasta ${plan.employee_limit} empleados`;
-    const price = plan.code === 'empresarial' ? 'Desde $2,500' : subscriptionMoney(plan.monthly_amount_cents);
-    return `${plan.display_name}: ${price}, ${seats}`;
-  }).join(' · ');
-  host.append(table);
+  if (title) title.textContent = selected ? 'Plan ' + selected.display_name : billing ? 'Facturación' : 'Cuenta INSTITUVA';
+  if (selected || billing) host.append(accountLink('← Cuenta INSTITUVA', '#cuenta'));
+  if (billing) {
+    const summary = accountElement('div', null, 'account-summary');
+    summary.append(accountField('Plan contratado', state.plan_name || 'Sin plan asignado'), accountField('Suscripción', accountStatusLabels[state.status] || 'Estado no disponible'));
+    host.append(summary, accountElement('h3', 'Historial de facturas'));
+    const table = accountElement('table', null, 'account-invoices');
+    const header = table.createTHead().insertRow();
+    for (const name of ['Plan', 'Fecha', 'Precio', 'Estado de factura', 'Factura']) {
+      const th = accountElement('th', name); th.scope = 'col'; header.append(th);
+    }
+    const td = table.createTBody().insertRow().insertCell();
+    td.colSpan = 5; td.textContent = 'Consulta de facturas pendiente de integración. No hay información verificada disponible en esta pantalla.';
+    const wrap = accountElement('div', null, 'account-table-wrap'); wrap.append(table); host.append(wrap);
+    return;
+  }
+  if (selected) {
+    const description = accountPlanDescriptions[selected.code];
+    const active = state.plan_code === selected.code;
+    const summary = accountElement('div', null, 'account-summary');
+    const price = selected.code === 'empresarial' ? (active && state.monthly_amount_cents != null ? subscriptionMoney(state.monthly_amount_cents) : 'Desde ' + subscriptionMoney(selected.monthly_amount_cents)) : subscriptionMoney(selected.monthly_amount_cents);
+    summary.append(accountField('Mensualidad', price + ' / mes'), accountField('Empleados', selected.employee_limit == null ? (active && state.employee_limit != null ? 'Hasta ' + state.employee_limit : 'Según contrato') : 'Hasta ' + selected.employee_limit), accountField('Agentes IA', description.agents), accountField('Almacenamiento', description.storage), accountField('Soporte técnico', description.support), accountField('Implementación inicial', description.setup));
+    host.append(summary, accountElement('h3', 'Módulos incluidos en el catálogo comercial'));
+    const list = accountElement('ul', null, 'account-features');
+    const modules = selected.code === 'esencial' ? accountBaseModules : [...accountBaseModules, ...accountAdditionalModules];
+    if (selected.code === 'empresarial') modules.push('Configuración personalizada', 'Integraciones según contrato', 'Desarrollo según alcance contratado');
+    for (const name of [...modules, 'Actualizaciones de la plataforma']) list.append(accountElement('li', name));
+    host.append(list);
+    if (selected.code === 'esencial') {
+      const excluded = accountElement('ul', null, 'account-excluded');
+      for (const name of accountAdditionalModules) excluded.append(accountElement('li', name));
+      host.append(accountElement('h3', 'Disponibles en planes superiores'), excluded);
+    }
+    host.append(accountElement('p', 'Los módulos anunciados no modifican los permisos del usuario. La activación y las capacidades efectivas requieren validación del servidor.', 'account-muted'));
+    if (active) host.append(accountElement('p', 'Plan contratado · ' + (accountStatusLabels[state.status] || 'Estado no disponible')));
+    else host.append(accountElement('p', 'Para solicitar un cambio de plan, comunícate con INSTITUVA. No se genera un cargo al consultar.'));
+    return;
+  }
+  host.append(accountElement('p', 'Administra tu plan institucional.', 'account-muted'));
+  const grid = accountElement('div', null, 'account-plans');
+  for (const plan of catalog) {
+    const current = state.plan_code === plan.code;
+    const card = accountElement('article', null, 'account-plan' + (current ? ' account-plan-current' : ''));
+    card.append(accountElement('h3', plan.display_name));
+    if (current) card.append(accountElement('span', 'Plan contratado', 'account-current-label'));
+    card.append(accountElement('p', (plan.code === 'empresarial' ? 'Desde ' : '') + subscriptionMoney(plan.monthly_amount_cents) + ' / mes', 'account-price'));
+    card.append(accountElement('p', plan.employee_limit == null ? 'Capacidad personalizada' : 'Hasta ' + plan.employee_limit + ' empleados', 'account-muted'));
+    card.append(accountLink('Ver plan', '#' + plan.code, 'account-link account-plan-link'));
+    grid.append(card);
+  }
+  if (!catalog.length) host.append(accountElement('p', 'Catálogo no disponible.'));
+  else host.append(grid);
+  const summary = accountElement('div', null, 'account-summary');
+  summary.append(accountField('Plan contratado', state.plan_name || 'Sin plan asignado'), accountField('Estado', accountStatusLabels[state.status] || 'Estado no disponible'), accountField('Empleados activos', state.active_employees == null ? 'No disponible' : String(state.active_employees) + (state.employee_limit == null ? '' : ' de ' + state.employee_limit)));
+  host.append(summary);
+  if (state.hiring_allowed === false) {
+    const message = state.hiring_block_reason === 'EMPLOYEE_SEAT_LIMIT' ? 'Capacidad alcanzada. Para incorporar más empleados se requiere el plan correspondiente.' : 'Las nuevas altas están detenidas por el servidor.';
+    host.append(accountElement('p', message, 'account-muted'));
+  }
+  host.append(accountLink('Facturación →', '#facturacion', 'account-link account-billing-link'));
 }
 
 async function loadSubscription() {
   const state = await supabasePost('/rest/v1/rpc/subscription_snapshot', {});
-  renderSubscription(state);
   return state;
 }
 
@@ -66,6 +127,7 @@ function bindSubscriptionAdmin() {
   const message = document.querySelector('#subscription-message');
   const say = (text) => { if (message) message.textContent = text || ''; };
   const technical = typeof hasPermission === 'function' && hasPermission('system.configure');
+  document.querySelector('#subscription-technical').hidden = !technical || !['', '#cuenta'].includes(location.hash);
   document.querySelector('#subscription-change').hidden = !technical;
   document.querySelector('#subscription-link').hidden = !technical;
   const plan = document.querySelector('#subscription-plan');
@@ -116,9 +178,12 @@ async function whenAccessIsKnown() {
 
 document.addEventListener('DOMContentLoaded', () => {
   if (!document.querySelector('#subscription-state')) return;
-  Promise.all([loadSubscription(), whenAccessIsKnown()]).then(([state]) => {
+  whenAccessIsKnown().then(async () => {
+    if (typeof currentPermissionsLoaded !== 'boolean' || !currentPermissionsLoaded || typeof hasPermission !== 'function' || !hasPermission('system.configure')) throw new Error('SUBSCRIPTION_FORBIDDEN');
+    const state = await loadSubscription();
     renderSubscription(state);
     bindSubscriptionAdmin();
+    window.addEventListener('hashchange', () => { if (accountSnapshot) renderSubscription(accountSnapshot); });
   }).catch((error) => {
     const host = document.querySelector('#subscription-state');
     if (host) host.textContent = subscriptionMessage(error);
