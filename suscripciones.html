@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Museo Admin | Suscripciones</title>
+  <title>Cuenta INSTITUVA</title>
   <link rel="stylesheet" href="css/main.css?v=instituva-catalog-20260729">
+  <link rel="stylesheet" href="css/subscriptions-account.css?v=20261211">
 </head>
 <body>
   <div class="app-shell">
@@ -13,11 +14,13 @@
     <div class="main-area">
       <header class="site-header" data-header></header>
       <main class="page-content">
-        <section class="card panel" aria-labelledby="subscription-title">
-          <h2 id="subscription-title">Suscripción del museo</h2>
-          <p>Los límites se leen y se aplican en el servidor. Esta pantalla no puede ampliar el cupo de empleados por sí sola.</p>
+        <section class="card panel account-panel" aria-labelledby="subscription-title">
+          <p class="account-kicker">INSTITUVA · Plataforma de Gestión Institucional</p>
+          <h2 id="subscription-title">Cuenta INSTITUVA</h2>
           <div id="subscription-state">Cargando la suscripción del museo…</div>
         </section>
+        <details class="card panel account-technical" id="subscription-technical" hidden>
+          <summary>Administración técnica de la suscripción</summary>
         <section class="card panel" id="subscription-change" hidden aria-labelledby="subscription-change-title">
           <h2 id="subscription-change-title">Cambiar el plan</h2>
           <p>El cambio no elimina empleados, documentos ni expedientes. No crea un cobro en Stripe.</p>
@@ -61,6 +64,7 @@
           </form>
         </section>
         <p id="subscription-message" role="status"></p>
+        </details>
       </main>
       <footer class="site-footer" data-footer></footer>
     </div>
@@ -68,7 +72,7 @@
   <script src="js/config.js"></script>
   <script src="js/time-format.js?v=us-time-20261028"></script>
   <script src="js/services/supabase.js?v=module-profiles-20260918"></script>
-  <script src="js/subscriptions.js?v=subscriptions-20261208"></script>
+  <script src="js/subscriptions.js?v=account-20261211"></script>
   <script src="js/app.js?v=subscriptions-20261208"></script>
 </body>
 </html>
