@@ -136,5 +136,5 @@
 #collection-list .collection-list-thumbnail [hidden], #collection-edit-expediente[hidden] { display:none !important; }
 #collection-list .collection-list-thumbnail span { color:#66758a; }
 #collection-list [data-piece-view] { white-space:nowrap; }
-.collection-dialog-actions { flex-wrap:wrap; }
-.collection-expediente-links { display:flex; flex-wrap:wrap; gap:.5rem; margin:1rem 0; }
+#collection-dialog .collection-dialog-actions { flex-wrap:wrap; }
+#collection-detail .collection-expediente-links { display:flex; flex-wrap:wrap; gap:.5rem; margin:1rem 0; }
