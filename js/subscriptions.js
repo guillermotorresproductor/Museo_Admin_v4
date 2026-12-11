@@ -7,6 +7,8 @@ function subscriptionMessage(error) {
   const text = String(error?.message || error || '');
   if (text.includes('ENTERPRISE_MINIMUM')) return 'Empresarial se contrata desde $2,500.';
   if (text.includes('EMPLOYEE_LIMIT_UNSET')) return 'Empresarial no tiene todavía el cupo contratado. No hay altas hasta registrarlo.';
+  if (text.includes('SUBSCRIPTION_DOWNGRADE_CAPACITY')) return 'El cupo solicitado es inferior al número de empleados activos o no se pudo verificar. No se registró el cambio.';
+  if (text.includes('SUBSCRIPTION_CATALOG_MISMATCH')) return 'El catálogo requiere conciliación. No se registró el cambio.';
   if (text.includes('SUBSCRIPTION_PLAN_UNKNOWN')) return 'El plan no está en el catálogo autorizado.';
   if (text.includes('SUBSCRIPTION_REASON_REQUIRED')) return 'Indique el motivo del cambio.';
   if (text.includes('SUBSCRIPTION_FORBIDDEN')) return 'Solo el acceso técnico autorizado de INSTITUVA IT puede cambiar el plan.';
@@ -42,6 +44,13 @@ function accountField(label, value) {
 function renderSubscription(state) {
   const host = document.querySelector('#subscription-state');
   if (!host) return;
+  if (typeof currentPermissionsLoaded !== 'boolean' || !currentPermissionsLoaded || typeof hasPermission !== 'function' || !hasPermission('system.configure')) {
+    accountSnapshot = null;
+    host.textContent = 'Su perfil no autoriza consultar esta cuenta.';
+    const controls = document.querySelector('#subscription-technical');
+    if (controls) { controls.hidden = true; controls.open = false; }
+    return;
+  }
   accountSnapshot = state;
   const catalog = Array.isArray(state.catalog) ? state.catalog.filter(p => Object.hasOwn(accountPlanDescriptions, p.code)) : [];
   const title = document.querySelector('#subscription-title');
@@ -143,6 +152,16 @@ function bindSubscriptionAdmin() {
     const form = event.currentTarget;
     const selected = form.elements.plan.value;
     try {
+      if (!currentPermissionsLoaded || !hasPermission('system.configure')) throw new Error('SUBSCRIPTION_FORBIDDEN');
+      // A fresh read catches obvious capacity conflicts. The database still needs an atomic downgrade guard.
+      const fresh = await loadSubscription();
+      const contracted = fresh.catalog?.find(item => item.code === selected);
+      if (!contracted || !Object.hasOwn(accountPlanDescriptions, selected)) throw new Error('SUBSCRIPTION_PLAN_UNKNOWN');
+      const expected = accountPlanDescriptions[selected];
+      if (contracted.monthly_amount_cents !== expected.monthlyCents || contracted.employee_limit !== expected.employeeLimit) throw new Error('SUBSCRIPTION_CATALOG_MISMATCH');
+      const targetLimit = selected === 'empresarial' ? (form.elements.seats.value !== '' ? Number(form.elements.seats.value) : null) : contracted.employee_limit;
+      if (targetLimit != null && (!Number.isInteger(targetLimit) || !Number.isInteger(fresh.active_employees) || fresh.active_employees > targetLimit)) throw new Error('SUBSCRIPTION_DOWNGRADE_CAPACITY');
+      if (!currentPermissionsLoaded || !hasPermission('system.configure')) throw new Error('SUBSCRIPTION_FORBIDDEN');
       const state = await supabasePost('/rest/v1/rpc/subscription_change_plan', {
         p_plan_code: selected,
         p_custom_employee_limit: selected === 'empresarial' && form.elements.seats.value !== '' ? Number(form.elements.seats.value) : null,
@@ -159,6 +178,7 @@ function bindSubscriptionAdmin() {
     event.preventDefault();
     const form = event.currentTarget;
     try {
+      if (!currentPermissionsLoaded || !hasPermission('system.configure')) throw new Error('SUBSCRIPTION_FORBIDDEN');
       const state = await supabasePost('/rest/v1/rpc/subscription_link_stripe', {
         p_customer_id: form.elements.customer.value.trim(),
         p_subscription_id: form.elements.subscription.value.trim(),
