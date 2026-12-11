@@ -51,7 +51,7 @@ test("expense display omits redundant prefixes but preserves amounts and missing
  assert.match(render,/data-finance-expense-detail/);
  assert.match(render,/<strong>TOTAL DE GASTOS<\/strong>/);
  assert.doesNotMatch(render,/data-finance-row=/);
- const budget=vm.runInNewContext(app.slice(start,end)+"\nrenderFinanceTable('Ingresos',()=>true);",fixture);
+ const budget=vm.runInNewContext(app.slice(start,end)+"\nrenderFinanceTable('Ingresos',()=>true);",{...fixture});
  assert.match(budget,/data-finance-row=/);
  assert.doesNotMatch(budget,/Importes registrados/);
 });
