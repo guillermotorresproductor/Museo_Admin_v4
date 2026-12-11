@@ -30,3 +30,46 @@ test("source expense cells and rows remain unchanged",()=>{
 test("the grouping comparator is used only for the real-expense view",()=>{
  assert.match(app,/const visibleRows = \(showReal \? \[\.\.\.rows, \.\.\.unbudgetedExpenseRows\][\s\S]*?\.sort\(financeRealExpenseCategoryCompare\)[\s\S]*?: rows\.filter\(filter\)\);/);
 });
+
+
+test("expense display omits redundant prefixes but preserves amounts and missing payroll",()=>{
+ const start=app.indexOf("  const renderFinanceTable = ");
+ const end=app.indexOf("  const renderReports = ",start);
+ assert.ok(start>=0 && end>start);
+ const fixture={
+  rows:[{id:"fixture",type:"expense",category:"Gastos Operacionales",concept:"Concepto ficticio",budgetLineId:"fixture",values:[null,12],recordIds:[null,"fixture"]}],
+  unbudgetedExpenseRows:[],financeMonths:["Mes A","Mes B"],
+  financeRealExpenseCategoryCompare:()=>0,money:v=>"$"+v.toFixed(2),
+  realMovements:{amount:(_,i)=>[0,12.34][i],monthExpense:i=>[0,12.34][i]},
+  payrollRealMonths:[null,8.1],financeMonthReal:(r,n,i)=>({expense:r.monthExpense(i)+n}),
+  safeHtml:s=>s,canWrite:()=>false
+ };
+ const render=vm.runInNewContext(app.slice(start,end)+"\nrenderExpenseSummaryTable();",fixture);
+ assert.match(render,/Importes registrados \(USD\)/);
+ assert.doesNotMatch(render,/Real \$/);
+ assert.deepEqual([...render.matchAll(/\$\d+\.\d{2}|—/g)].map(m=>m[0]),["$0.00","$12.34","$0.00","$12.34","—","$8.10","—","$20.44"]);
+ assert.match(render,/data-finance-expense-detail/);
+ assert.match(render,/<strong>TOTAL DE GASTOS<\/strong>/);
+ assert.doesNotMatch(render,/data-finance-row=/);
+ const budget=vm.runInNewContext(app.slice(start,end)+"\nrenderFinanceTable('Ingresos',()=>true);",{...fixture});
+ assert.match(budget,/data-finance-row=/);
+ assert.doesNotMatch(budget,/Importes registrados/);
+});
+
+test("INSTITUVA legal footer is opt-in only for Finance",()=>{
+ const start=app.indexOf("function renderFooter() {");
+ const end=app.indexOf("function bindSidebarToggle()",start);
+ assert.ok(start>=0 && end>start);
+ const render=(value)=>{
+  const footer={dataset:{footer:value},innerHTML:""};
+  vm.runInNewContext(app.slice(start,end)+"\nrenderFooter();",{document:{querySelector:()=>footer}});
+  return footer.innerHTML;
+ };
+ assert.match(render("instituva-finance"),/© 2026 INSTITUVA\. Todos los derechos reservados\./);
+ assert.match(render(""),/© 2025 Museo de la Música de Puerto Rico\. Todos los derechos reservados\./);
+ assert.match(render(undefined),/© 2025 Museo de la Música de Puerto Rico/);
+ assert.match(render("instituva-finance"),/Sistema Administrativo v4\.0/);
+ const page=fs.readFileSync("finanzas.html","utf8");
+ assert.match(page,/<footer class="site-footer" data-footer="instituva-finance"><\/footer>/);
+ assert.match(page,/finance=20261207-panel&amp;ui=20261211-finance-display/);
+});
