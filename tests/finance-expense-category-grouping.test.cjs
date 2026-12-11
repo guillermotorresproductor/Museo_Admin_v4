@@ -56,7 +56,7 @@ test("expense display omits redundant prefixes but preserves amounts and missing
  assert.doesNotMatch(budget,/Importes registrados/);
 });
 
-test("INSTITUVA legal footer is opt-in only for Finance",()=>{
+test("INSTITUVA legal footer is identical across administrative modules",()=>{
  const start=app.indexOf("function renderFooter() {");
  const end=app.indexOf("function bindSidebarToggle()",start);
  assert.ok(start>=0 && end>start);
@@ -65,11 +65,20 @@ test("INSTITUVA legal footer is opt-in only for Finance",()=>{
   vm.runInNewContext(app.slice(start,end)+"\nrenderFooter();",{document:{querySelector:()=>footer}});
   return footer.innerHTML;
  };
- assert.match(render("instituva-finance"),/© 2026 INSTITUVA\. Todos los derechos reservados\./);
- assert.match(render(""),/© 2025 Museo de la Música de Puerto Rico\. Todos los derechos reservados\./);
- assert.match(render(undefined),/© 2025 Museo de la Música de Puerto Rico/);
- assert.match(render("instituva-finance"),/Sistema Administrativo v4\.0/);
- const page=fs.readFileSync("finanzas.html","utf8");
- assert.match(page,/<footer class="site-footer" data-footer="instituva-finance"><\/footer>/);
- assert.match(page,/finance=20261207-panel&amp;ui=20261211-finance-display/);
+ const expected=render("instituva-finance");
+ assert.match(expected,/© 2026 INSTITUVA\. Todos los derechos reservados\./);
+ assert.match(expected,/Sistema Administrativo v4\.0/);
+ assert.equal(render(""),expected);
+ assert.equal(render(undefined),expected);
+ assert.equal(render("other"),expected);
+ assert.doesNotMatch(expected,/© 2025 Museo/);
+ assert.doesNotThrow(()=>vm.runInNewContext(app.slice(start,end)+"\nrenderFooter();",{document:{querySelector:()=>null}}));
+ const pages=["finanzas.html","dashboard.html","colecciones-museograficas.html","inventario.html","documentos.html","usuarios-externos.html"];
+ for(const path of pages){
+  const page=fs.readFileSync(path,"utf8");
+  assert.match(page,/<footer class="site-footer" data-footer(?:="instituva-finance")?><\/footer>/,path);
+  assert.match(page,/src="js\/app\.js\?/,path);
+ }
+ const finance=fs.readFileSync("finanzas.html","utf8");
+ assert.match(finance,/finance=20261207-panel&amp;ui=20261211-finance-display/);
 });
