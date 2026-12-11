@@ -1,0 +1,22 @@
+name: Collections catalog presentation
+on:
+  pull_request:
+    paths:
+      - 'inventario-colecciones.html'
+      - 'js/collections.js'
+      - 'css/collections.css'
+      - 'tests/collection-catalog-presentation.test.cjs'
+      - 'tests/collection-batch-labels.test.cjs'
+      - '.github/workflows/collection-catalog-presentation.yml'
+jobs:
+  presentation:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check js/collections.js
+      - run: node --test tests/collection-catalog-presentation.test.cjs tests/collection-batch-labels.test.cjs
