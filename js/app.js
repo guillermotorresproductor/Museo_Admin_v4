@@ -1645,7 +1645,7 @@ function renderFooter() {
   if (!footer) return;
 
   footer.innerHTML = `
-    <span>${footer.dataset.footer === "instituva-finance" ? "© 2026 INSTITUVA. Todos los derechos reservados." : "© 2025 Museo de la Música de Puerto Rico. Todos los derechos reservados."}</span>
+    <span>© 2026 INSTITUVA. Todos los derechos reservados.</span>
     <span>Sistema Administrativo v4.0</span>
   `;
 }
