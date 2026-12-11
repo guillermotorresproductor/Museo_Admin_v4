@@ -129,3 +129,12 @@
   .collection-print-label-long h1 { font-size:9pt; margin-bottom:.035in; }
   .collection-print-label-long p { line-height:1.08; }
 }
+
+/* Catalog presentation only; existing printing and form styles are unchanged. */
+#collection-list .collection-list-thumbnail { width:48px; height:48px; display:grid; place-items:center; background:#f3f5f8; border:1px solid #e1e6ed; border-radius:6px; overflow:hidden; }
+#collection-list .collection-list-thumbnail img { width:48px; height:48px; object-fit:contain; }
+#collection-list .collection-list-thumbnail [hidden], #collection-edit-expediente[hidden] { display:none !important; }
+#collection-list .collection-list-thumbnail span { color:#66758a; }
+#collection-list [data-piece-view] { white-space:nowrap; }
+.collection-dialog-actions { flex-wrap:wrap; }
+.collection-expediente-links { display:flex; flex-wrap:wrap; gap:.5rem; margin:1rem 0; }
