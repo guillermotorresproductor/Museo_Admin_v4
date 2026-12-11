@@ -78,6 +78,52 @@ function collectionDirectAccession(form) {
   };
 }
 
+// Presentation-only helpers: read existing private photos and never write originals.
+function collectionThumbnailIndex(photos) {
+  const byItem = new Map();
+  for (const photo of photos) {
+    if (!photo.item_id || !photo.path) continue;
+    const existing = byItem.get(photo.item_id);
+    if (!existing || (photo.role === 'frontal' && existing.role !== 'frontal')) byItem.set(photo.item_id, photo);
+  }
+  return byItem;
+}
+async function collectionThumbnailImage(path) {
+  const url = await collectionPhotoUrl(path);
+  const response = await fetch(url, { headers: await supabaseAuthHeaders(), cache: 'no-store', signal: AbortSignal.timeout(20000) });
+  if (!response.ok) throw Error('Fotografía no disponible');
+  const blob = await response.blob();
+  if (!blob.type.startsWith('image/')) throw Error('Formato inválido');
+  const source = URL.createObjectURL(blob);
+  try {
+    const image = new Image();
+    image.src = source;
+    await image.decode();
+    const scale = Math.min(1, 96 / Math.max(image.naturalWidth, image.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    const context = canvas.getContext('2d');
+    if (!context) throw Error('Vista previa no disponible');
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/png');
+  } finally {
+    URL.revokeObjectURL(source);
+  }
+}
+function collectionAccessionActions(accession) {
+  const links = [];
+  if (accession?.contract_snapshot) links.push({page:'documento-ingreso.html', label:'Documento contractual'});
+  if (accession?.modality === 'prestamo_temporal' && accession.status === 'recibido') links.push({page:'ingreso-articulo.html', label:'Devolver pieza'});
+  else if (accession?.modality === 'prestamo_temporal' && accession.status === 'devuelto') links.push({page:'ingreso-articulo.html', label:'Cerrar expediente'});
+  else if (accession && accession.modality !== 'catalogacion_directa' && ['borrador', 'pendiente_firmas', 'formalizado'].includes(accession.status)) {
+    links.push({page:'ingreso-articulo.html', label:accession.status === 'formalizado' ? 'Recepción' : 'Continuar ingreso'});
+  } else if (accession && accession.modality !== 'catalogacion_directa' && !accession.contract_snapshot) {
+    links.push({page:'ingreso-articulo.html', label:'Continuar ingreso'});
+  }
+  return links.map(link => ({...link, href:link.page + '?expediente=' + encodeURIComponent(accession.id)}));
+}
+
 const collectionPhotoRoles = Object.freeze({ 1: 'frontal', 2: 'posterior', 3: 'lateral', 4: 'adicional' });
 const collectionModalityLabels = Object.freeze({
   catalogacion_directa: 'Catalogación directa',
@@ -334,6 +380,46 @@ async function bindCollectionsCatalog() {
     document.querySelector('#collection-form-title').textContent = item ? `Editar ${item.accession_number}` : 'Nuevo artículo';
     form.hidden = false; form.scrollIntoView({behavior:'smooth'}); form.elements.title.focus();
   }
+  // A small, in-memory thumbnail cache for this catalog only. No persistent storage.
+  let thumbnailState = {index:null, images:new Map()};
+  let thumbnailObserver = null, activeThumbnails = 0;
+  const thumbnailQueue = [];
+  function pumpThumbnails() {
+    while (activeThumbnails < 4 && thumbnailQueue.length) {
+      const node = thumbnailQueue.shift();
+      if (!node.isConnected) continue;
+      const state = thumbnailState, id = node.dataset.pieceThumbnail;
+      if (!state.index) state.index = Promise.resolve().then(() => collectionRows('collection_active_photos')).then(collectionThumbnailIndex).catch(() => new Map());
+      if (!state.images.has(id)) state.images.set(id, state.index.then(index => {
+        const photo = index.get(id);
+        return state === thumbnailState && photo ? collectionThumbnailImage(photo.path) : null;
+      }).catch(() => null));
+      activeThumbnails++;
+      state.images.get(id).then(src => {
+        if (state !== thumbnailState || !node.isConnected || !src) return;
+        const img = node.querySelector('img');
+        img.src = src; img.hidden = false;
+        node.querySelector('span').hidden = true;
+      }).finally(() => { activeThumbnails--; pumpThumbnails(); });
+    }
+  }
+  function observeThumbnails() {
+    thumbnailObserver?.disconnect();
+    thumbnailQueue.length = 0;
+    const nodes = list.querySelectorAll('[data-piece-thumbnail]');
+    const enqueue = node => { if (node.isConnected) thumbnailQueue.push(node); };
+    if (typeof IntersectionObserver !== 'function') {
+      // Older browsers retain placeholders rather than requesting the full catalog at once.
+      return;
+    }
+    thumbnailObserver = new IntersectionObserver(entries => {
+      for (const entry of entries) if (entry.isIntersecting) {
+        thumbnailObserver.unobserve(entry.target); enqueue(entry.target);
+      }
+      pumpThumbnails();
+    }, {rootMargin:'160px 0px'});
+    nodes.forEach(node => thumbnailObserver.observe(node));
+  }
   const modalityFilter = document.querySelector('#collection-modality-filter');
   function render() {
     const term = search.value.trim().toLocaleLowerCase('es');
@@ -350,19 +436,8 @@ async function bindCollectionsCatalog() {
     selectAll.checked = selected.length > 0 && selectedVisible === selected.length;
     selectAll.indeterminate = selectedVisible > 0 && selectedVisible < selected.length;
     selectAll.disabled = !selected.length;
-    list.innerHTML = selected.length ? selected.map(i => {
-      const label = collectionModalityLabels[modalityOf(i)] || 'Registro anterior';
-      const accession = accessions.filter(row => row.collection_item_id === i.id).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
-      const links = [];
-      if (accession?.contract_snapshot) links.push(`<a class="button secondary" href="documento-ingreso.html?expediente=${encodeURIComponent(accession.id)}">Documento</a>`);
-      if (accession?.modality === 'prestamo_temporal' && accession.status === 'recibido') links.push(`<a class="button secondary" href="ingreso-articulo.html?expediente=${encodeURIComponent(accession.id)}">Devolver pieza</a>`);
-      else if (accession?.modality === 'prestamo_temporal' && accession.status === 'devuelto') links.push(`<a class="button secondary" href="ingreso-articulo.html?expediente=${encodeURIComponent(accession.id)}">Cerrar expediente</a>`);
-      else if (accession && accession.modality !== 'catalogacion_directa' && ['borrador', 'pendiente_firmas', 'formalizado'].includes(accession.status)) {
-        links.push(`<a class="button secondary" href="ingreso-articulo.html?expediente=${encodeURIComponent(accession.id)}">${accession.status === 'formalizado' ? 'Recepción' : 'Continuar ingreso'}</a>`);
-      }
-      const continueIntake = links.length ? ` ${links.join(' ')}` : '';
-      return `<tr><td class="collection-select-column"><input type="checkbox" data-piece-select="${i.id}" aria-label="Seleccionar ${esc(i.accession_number)}" ${printSelectedIds.has(i.id) ? "checked" : ""}></td><td>${esc(i.accession_number)}</td><td>${esc(i.title)}</td><td>${esc(collectionCategoryLabel(i.category))}</td><td>${esc(label)}</td><td>${esc(i.location)}</td><td>${esc(i.condition)}</td><td><button class="button secondary" data-piece-view="${i.id}">Ver expediente</button>${canWrite ? ` <button class="button secondary" data-piece-edit="${i.id}">Editar</button>` : ''}${continueIntake}</td></tr>`;
-    }).join('') : '<tr><td colspan="8">No hay piezas que coincidan con la búsqueda.</td></tr>';
+    list.innerHTML = selected.length ? selected.map(i => `<tr><td class="collection-select-column"><input type="checkbox" data-piece-select="${i.id}" aria-label="Seleccionar ${esc(i.accession_number)}" ${printSelectedIds.has(i.id) ? "checked" : ""}></td><td>${esc(i.accession_number)}</td><td><div class="collection-list-thumbnail" data-piece-thumbnail="${esc(i.id)}"><span role="img" aria-label="Sin fotografía disponible">—</span><img alt="Fotografía de ${esc(i.title)}" width="48" height="48" hidden></div></td><td>${esc(i.title)}</td><td>${esc(collectionCategoryLabel(i.category))}</td><td>${esc(i.location)}</td><td><button class="button secondary" type="button" data-piece-view="${i.id}">Ver</button></td></tr>`).join('') : '<tr><td colspan="7">No hay piezas que coincidan con la búsqueda.</td></tr>';
+    observeThumbnails();
   }
   async function reload() {
     const [nextItems, nextAccessions] = await Promise.all([
@@ -371,6 +446,7 @@ async function bindCollectionsCatalog() {
     ]);
     items = nextItems;
     accessions = nextAccessions;
+    thumbnailState = {index:null, images:new Map()};
     const validIds = new Set(items.map(item => item.id));
     for (const id of printSelectedIds) if (!validIds.has(id)) printSelectedIds.delete(id);
     render();
@@ -528,13 +604,13 @@ async function bindCollectionsCatalog() {
   async function show(item) {
     viewedItem = item; viewedQrDataUrl = '';
     const printButton = document.querySelector('#collection-print-label'); if(printButton) printButton.disabled = true;
+    const editButton = document.querySelector('#collection-edit-expediente'); if(editButton) editButton.hidden = true;
     if (!dialog.open) dialog.showModal(); detail.textContent = 'Cargando expediente…';
     const [photos,history] = await Promise.all([collectionRows('collection_active_photos',`&item_id=eq.${item.id}`),collectionHistory(item.id)]);
     const intakeLabel = collectionModalityLabels[modalityOf(item)] || 'Registro anterior';
     const accessionRow = accessions.filter(row => row.collection_item_id === item.id).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
-    const intakeLink = accessionRow && accessionRow.modality !== 'catalogacion_directa'
-      ? `<p>${accessionRow.contract_snapshot ? `<a href="documento-ingreso.html?expediente=${encodeURIComponent(accessionRow.id)}">Documento contractual</a>` : `<a href="ingreso-articulo.html?expediente=${encodeURIComponent(accessionRow.id)}">Continuar ingreso</a>`}${accessionRow.modality === 'prestamo_temporal' && accessionRow.status === 'recibido' ? ` · <a href="ingreso-articulo.html?expediente=${encodeURIComponent(accessionRow.id)}">Devolver pieza</a>` : ''}</p>`
-      : '';
+    const actions = collectionAccessionActions(accessionRow);
+    const intakeLink = actions.length ? `<div class="collection-expediente-links">${actions.map(action => `<a class="button secondary" href="${esc(action.href)}">${esc(action.label)}</a>`).join('')}</div>` : '';
     detail.innerHTML = `<h2>${esc(item.accession_number)} · ${esc(item.title)}</h2><p>Alta: ${esc(intakeLabel)}</p><dl class="collection-facts">${[...base,...more].filter(k => collectionFactVisible(item, k)).map(k => `<div><dt>${esc(labels[k])}</dt><dd>${esc(k === 'category' ? collectionCategoryLabel(item.category) : (base.includes(k) ? item[k] : item.details?.[k])) || 'No registrado'}</dd></div>`).join('')}</dl>${intakeLink}<h3>Fotografías conservadas</h3><div class="collection-gallery">${photos.map(p=>`<figure><img data-photo="${p.id}" alt="Fotografía de ${esc(item.title)}" loading="lazy"><figcaption>${esc(p.caption || 'Sin descripción')} · ${esc(new Date(p.created_at).toLocaleString('es-PR'))}</figcaption></figure>`).join('') || '<p>Sin fotografías registradas.</p>'}</div><h3>Historial</h3><ol>${history.map(h => `<li><strong>${esc(h.action === 'sustitucion_fotografia' ? 'Sustitución de fotografía' : h.action)}</strong> · ${esc(new Date(h.occurred_at).toLocaleString('es-PR'))}<p>${esc(h.reason)}</p><small>Responsable: ${esc(h.actor_name || h.actor_id)}</small><details><summary>Ver cambios conservados</summary><pre>${esc(historyChanges(h))}</pre></details></li>`).join('')}</ol><p><a href="inventario-colecciones.html?pieza=${item.id}">Enlace permanente del expediente</a></p>`;
     if(canReplacePhoto) photos.forEach(photo => {
       const figure = detail.querySelector(`[data-photo="${photo.id}"]`).closest('figure');
@@ -576,6 +652,7 @@ async function bindCollectionsCatalog() {
     const caption = document.createElement('figcaption'); caption.textContent='QR del expediente. Requiere acceso autorizado.';
     code.append(image,caption); detail.append(code);
     if(printButton) printButton.disabled = false;
+    if(editButton) editButton.hidden = !canWrite;
     await Promise.all(photos.map(async p => {
       try { const img = detail.querySelector(`[data-photo="${p.id}"]`); if(img) await collectionLoadPhoto(img,p.path); }
       catch { const img = detail.querySelector(`[data-photo="${p.id}"]`); if(img) img.replaceWith(document.createTextNode('No se pudo cargar esta fotografía. Cierre y vuelva a abrir el expediente.')); }
@@ -605,6 +682,12 @@ async function bindCollectionsCatalog() {
   document.querySelector('#collection-new').onclick = () => edit(null);
   document.querySelector('#collection-cancel').onclick = () => { if(!saving) reset(); };
   document.querySelector('#collection-close').onclick = () => { if(!replacingPhoto) dialog.close(); };
+  document.querySelector('#collection-edit-expediente').onclick = () => {
+    if (!canWrite || saving || replacingPhoto || !viewedItem || !dialog.open) return;
+    const item = viewedItem;
+    dialog.close();
+    edit(item);
+  };
   dialog.addEventListener('cancel', event => { if(replacingPhoto) event.preventDefault(); });
   document.querySelector('#collection-print-label').onclick = printLabel;
   document.querySelector('#collection-print-list').onclick = printCollectionList;
@@ -628,9 +711,9 @@ async function bindCollectionsCatalog() {
   search.oninput = render;
   if (modalityFilter) modalityFilter.onchange = render;
   list.onclick = event => {
-    const view = event.target.closest('[data-piece-view]'), editButton = event.target.closest('[data-piece-edit]');
-    const item = items.find(i => i.id === (view?.dataset.pieceView || editButton?.dataset.pieceEdit));
-    if (item) { if(view) show(item).catch(e=>{detail.textContent=e.message;}); else edit(item); }
+    const view = event.target.closest('[data-piece-view]');
+    const item = items.find(i => i.id === view?.dataset.pieceView);
+    if (item) show(item).catch(e=>{detail.textContent=e.message;});
   };
   document.querySelector('#collection-draft-restore').onclick = restoreDraft;
   document.querySelector('#collection-draft-discard').onclick = () => {
