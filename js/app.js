@@ -1645,7 +1645,7 @@ function renderFooter() {
   if (!footer) return;
 
   footer.innerHTML = `
-    <span>© 2025 Museo de la Música de Puerto Rico. Todos los derechos reservados.</span>
+    <span>${footer.dataset.footer === "instituva-finance" ? "© 2026 INSTITUVA. Todos los derechos reservados." : "© 2025 Museo de la Música de Puerto Rico. Todos los derechos reservados."}</span>
     <span>Sistema Administrativo v4.0</span>
   `;
 }
@@ -5412,7 +5412,7 @@ function bindFinanceModule() {
     let lastCategory = "";
     return `
       <p class="page-kicker">${title}</p>
-      <h3>${title}</h3>
+      <h3>${title}</h3>${showReal ? '\n      <p class="field-hint">Importes registrados (USD)</p>' : ""}
       <div class="table-wrap">
         <table class="data-table finance-table">
           <thead>
@@ -5430,15 +5430,15 @@ function bindFinanceModule() {
                 ${row.values.map((value, index) => `
                   <td>
                     ${showReal ? "" : `<input class="finance-cell" type="number" step="0.01" value="${value === null ? "" : Number(value)}" ${!canWrite() || !row.recordIds[index] ? "disabled" : ""} aria-label="${safeHtml(row.concept)} ${financeMonths[index]} presupuesto" data-finance-row="${row.id}" data-finance-month="${index}">`}
-                    ${showReal ? `<span class="field-hint">Real ${money(realMovements.amount(row.budgetLineId, index))}</span>` : ""}
+                    ${showReal ? `<span class="field-hint">${money(realMovements.amount(row.budgetLineId, index))}</span>` : ""}
                   </td>
                 `).join("")}
               </tr>`;
             }).join("")}
             ${showReal ? `<tr class="finance-real-separator"><td colspan="13"></td></tr>
-            <tr><td><strong>GASTOS REAL</strong></td>${financeMonths.map((_, index) => `<td>${money(realMovements.monthExpense(index))}</td>`).join("")}</tr>
-            <tr><td><strong>NÓMINA REAL</strong></td>${payrollRealMonths.map((amount) => `<td>${amount === null ? "—" : money(amount)}</td>`).join("")}</tr>
-            <tr><td><strong>TOTAL GASTOS REAL</strong></td>${payrollRealMonths.map((amount, index) => `<td>${amount === null ? "—" : money(financeMonthReal(realMovements, amount, index).expense)}</td>`).join("")}</tr>` : ""}
+            <tr><td><strong>GASTOS</strong></td>${financeMonths.map((_, index) => `<td>${money(realMovements.monthExpense(index))}</td>`).join("")}</tr>
+            <tr><td><strong>NÓMINA</strong></td>${payrollRealMonths.map((amount) => `<td>${amount === null ? "—" : money(amount)}</td>`).join("")}</tr>
+            <tr><td><strong>TOTAL DE GASTOS</strong></td>${payrollRealMonths.map((amount, index) => `<td>${amount === null ? "—" : money(financeMonthReal(realMovements, amount, index).expense)}</td>`).join("")}</tr>` : ""}
           </tbody>
         </table>
       </div>
