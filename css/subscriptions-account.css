@@ -1,0 +1,27 @@
+/* Scoped to Cuenta INSTITUVA. No shared layout changes. */
+.account-panel [hidden], .account-technical[hidden], .account-technical [hidden] { display: none !important; }
+.account-kicker { color: #5e6269; font-size: .8rem; margin: 0 0 .6rem; }
+.account-muted { color: #5e6269; font-size: .88rem; }
+.account-plans { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 1rem; margin: 1.1rem 0; }
+.account-plan { background: #fff; border: 1px solid #dce0e4; border-radius: 16px; padding: 1.15rem; box-shadow: 0 4px 14px #22222208; display: flex; flex-direction: column; gap: .4rem; align-items: flex-start; }
+.account-plan h3, .account-plan p { margin: 0; }
+.account-plan-current { background: #f7f2e6; border-color: #a98842; }
+.account-current-label { font-size: .75rem; color: #624a19; font-weight: 700; }
+.account-price { font-size: .95rem; font-weight: 500; }
+.account-link { display: inline-block; border: 1px solid #c6b180; border-radius: 8px; padding: .55rem .85rem; color: #332a16; text-decoration: none; background: #fff; font-weight: 600; }
+.account-link:focus-visible, .account-technical summary:focus-visible { outline: 3px solid #876b31; outline-offset: 3px; }
+.account-plan-link { margin-top: auto; }
+.account-summary { display: grid; grid-template-columns: repeat(auto-fit,minmax(135px,1fr)); gap: .8rem; border: 1px solid #dce0e4; border-radius: 12px; padding: 1rem; margin: 1rem 0; }
+.account-field { display: flex; flex-direction: column; gap: .3rem; }
+.account-field span { font-size: .8rem; color: #5e6269; }
+.account-field strong { font-size: .9rem; overflow-wrap: anywhere; }
+.account-features, .account-excluded { padding-left: 1.4rem; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .4rem 1rem; }
+.account-features li::marker { color: #806529; }
+.account-excluded { color: #5e6269; }
+.account-billing-link { margin-top: .3rem; }
+.account-technical summary { cursor: pointer; font-weight: 600; }
+.account-technical section { margin-top: 1rem; }
+.account-table-wrap { overflow-x: auto; }
+.account-invoices { width: 100%; border-collapse: collapse; text-align: left; }
+.account-invoices th, .account-invoices td { padding: .65rem; border-bottom: 1px solid #dce0e4; }
+@media(max-width: 720px) { .account-plans, .account-features, .account-excluded { grid-template-columns: 1fr; } }
