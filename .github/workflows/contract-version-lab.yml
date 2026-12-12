@@ -41,6 +41,13 @@ jobs:
         run: |
           set -euo pipefail
           cat scripts/lab/announcements-fixture.sql scripts/lab/announcements-staging-observed.sql scripts/lab/announcements-candidate.sql scripts/lab/announcements.test.sql | docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d account_incremental_synthetic
+      - name: Rehearse persistent ticket settlement and original finance posting
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat scripts/lab/ticket-finance-fixture.sql scripts/lab/finance-post-observed.sql scripts/lab/ticket-finance-candidate.sql scripts/lab/ticket-finance.test.sql | docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d account_incremental_synthetic
       - name: Verify generated shared commercial guard
         run: node scripts/build-commercial-context-guard.mjs --check
       - name: Existing account regressions
