@@ -129,3 +129,15 @@ test('Account rejects absent version, missing module list or unapproved candidat
   location.hash='#facturacion';render({...bad,billing_visible:true,invoices:[]});assert.match(host.textContent,/No hay facturas institucionales registradas/);
  }
 });
+
+test('bound account shows 10/17 modules and one AI; historical rights remain distinct',()=>{
+ const {render,state,host,location,document}=setup();
+ const m=JSON.parse(read('docs/architecture/commercial-catalog-candidate.json'));
+ const catalog=m.plans.map(p=>({code:p.code,display_name:p.name,monthly_amount_cents:p.monthlyCents,employee_limit:p.employeeLimit,currency:'USD',modules:p.moduleCodes}));
+ const bound={...state,catalog_version:m.version,catalog_binding_verified:true,catalog,plan_code:'esencial',status:'active',employee_limit:10};
+ location.hash='#esencial';render(bound);
+ const included=flatten(host).find(e=>e.className==='account-features');assert.equal(included.children.length,11);assert.match(included.textContent,/Ponche Digital/);assert.match(included.textContent,/INSTITUVA IA/);assert.doesNotMatch(included.textContent,/Membresías|Notificaciones/);
+ location.hash='#profesional';render(bound);assert.equal(flatten(host).find(e=>e.className==='account-features').children.length,18);assert.doesNotMatch(host.textContent,/3 agentes/);
+ location.hash='';render(bound);assert.equal(document.querySelector('#subscription-change').hidden,true);
+ render(state);assert.equal(document.querySelector('#subscription-change').hidden,false);
+});
