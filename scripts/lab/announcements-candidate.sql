@@ -22,6 +22,7 @@ DECLARE m uuid; actor uuid:=auth.uid(); r public.institutional_announcements; t 
 BEGIN
  m:=module_lab.announcement_scope(true);
  IF p_request_id IS NULL OR length(t) NOT BETWEEN 1 AND 160 OR length(b) NOT BETWEEN 1 AND 10000 THEN RAISE EXCEPTION 'INVALID_ANNOUNCEMENT'; END IF;
+ PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('instituva-subscription:'||m::text)::bigint);
  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('instituva-announcement:'||m::text)::bigint);
  m:=module_lab.announcement_scope(true);
  SELECT a.* INTO r FROM module_lab.announcement_requests q JOIN public.institutional_announcements a ON a.id=q.announcement_id
@@ -44,6 +45,7 @@ CREATE FUNCTION module_lab.archive(p_id uuid) RETURNS jsonb LANGUAGE plpgsql SEC
 DECLARE m uuid; r public.institutional_announcements;
 BEGIN
  m:=module_lab.announcement_scope(true);
+ PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('instituva-subscription:'||m::text)::bigint);
  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('instituva-announcement:'||m::text)::bigint);
  m:=module_lab.announcement_scope(true);
  SELECT * INTO r FROM public.institutional_announcements WHERE id=p_id AND museum_id=m FOR UPDATE;
@@ -56,6 +58,7 @@ CREATE FUNCTION module_lab.mark_read(p_id uuid) RETURNS jsonb LANGUAGE plpgsql S
 DECLARE m uuid; r public.institutional_announcement_recipients;
 BEGIN
  m:=module_lab.announcement_scope(false);
+ PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('instituva-subscription:'||m::text)::bigint);
  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('instituva-announcement:'||m::text)::bigint);
  m:=module_lab.announcement_scope(false);
  SELECT q.* INTO r FROM public.institutional_announcement_recipients q JOIN public.institutional_announcements a ON a.id=q.announcement_id AND a.museum_id=q.museum_id
@@ -69,3 +72,13 @@ REVOKE ALL ON FUNCTION module_lab.publish(text,text,uuid),module_lab.list(boolea
 GRANT USAGE ON SCHEMA module_lab TO authenticated;
 GRANT EXECUTE ON FUNCTION module_lab.publish(text,text,uuid),module_lab.list(boolean),module_lab.archive(uuid),module_lab.mark_read(uuid) TO authenticated;
 -- No exposed direct tables in the lab. Harden actual staging grants/policies and ownership before real migration.
+-- Preserve published content even if a privileged fixture process tries to rewrite it.
+CREATE FUNCTION module_lab.immutable_notice() RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+BEGIN
+ IF TG_OP='DELETE' THEN RAISE EXCEPTION 'ANNOUNCEMENT_IMMUTABLE'; END IF;
+ IF (to_jsonb(NEW)-ARRAY['status','updated_at']) IS DISTINCT FROM (to_jsonb(OLD)-ARRAY['status','updated_at'])
+ OR NOT(OLD.status='published' AND NEW.status='archived') THEN RAISE EXCEPTION 'ANNOUNCEMENT_IMMUTABLE'; END IF;
+ RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION module_lab.immutable_notice() FROM PUBLIC,anon,authenticated;
+CREATE TRIGGER lab_immutable_notice BEFORE UPDATE OR DELETE ON public.institutional_announcements FOR EACH ROW EXECUTE FUNCTION module_lab.immutable_notice();
