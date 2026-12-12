@@ -35,5 +35,5 @@ jobs:
           set -euo pipefail
           node scripts/test-catalog-version-lab.mjs | docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d account_incremental_synthetic
       - name: Existing account regressions
-        run: node --test supabase/tests/account-instituva-phase.test.mjs tests/account-language.test.mjs tests/subscription-account.test.mjs
+        run: node --test supabase/tests/account-instituva-phase.test.mjs tests/account-language.test.mjs tests/subscription-account.test.mjs tests/ticket-settlement-lab.test.mjs
       - run: git diff --exit-code
