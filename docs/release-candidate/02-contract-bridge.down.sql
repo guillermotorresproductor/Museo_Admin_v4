@@ -302,6 +302,7 @@ DROP TRIGGER instituva_protect_bound_contract ON public.museum_subscriptions;
 ALTER TABLE public.subscription_events DROP CONSTRAINT subscription_events_actor_exclusive,DROP COLUMN central_actor_id;
 ALTER TABLE public.audit_logs DROP CONSTRAINT audit_logs_actor_exclusive,DROP COLUMN central_actor_id;
 DROP FUNCTION instituva_contract_private.commit_binding(uuid,uuid,uuid);
+DROP FUNCTION instituva_contract_private.prepare_binding(uuid,text,text,integer,integer,timestamptz,text,text,text[],text,text,text,text,timestamptz,timestamptz);
 DROP FUNCTION instituva_contract_private.binding_authorized(uuid);
 DROP FUNCTION instituva_contract_private.live_actor();
 DROP FUNCTION instituva_contract_private.attribute_central_event();
