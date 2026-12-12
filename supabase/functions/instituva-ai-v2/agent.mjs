@@ -118,7 +118,7 @@ async function responseModel(body,key,request){
  return result;
 }
 export async function answerQuestion({question,historyToken,actor,client,reader=client,apiKey,memoryKey,
-  fetcher=fetch,modelRequest=fetch,webRequest=fetch,commercial=null}){
+  fetcher=fetch,modelRequest=fetch,webRequest=fetch,commercial=/** @type {{read_only: boolean, language: unknown, catalog_version: unknown, plans: unknown, commercial_disclosed: boolean, museum_plan_code: unknown, museum_status: unknown} | null} */ (null)}){
  if(typeof question!=="string"||question.trim().length<2||question.length>1000)throw Error("INVALID_REQUEST");
  if(!apiKey)throw Error("NOT_CONFIGURED");
  const history=await readMemory(historyToken,memoryKey,actor);
