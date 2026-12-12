@@ -1,4 +1,5 @@
 import {CATALOG,assertCatalogAccess,ROLE_SENSITIVE} from "./catalog.mjs";
+import {readCollectiveSection} from "./collective-knowledge.mjs";
 const FIELD=/^[a-z_][a-z_0-9]{0,63}$/;
 const OPS=new Set(["eq","gte","gt","lte","lt","ilike"]);
 const MAX_QUERY_ROWS=100;
@@ -121,6 +122,8 @@ export async function readKnowledge(input,actor,fetcher=fetch){
   if(!allowedObject(input)||!Number.isSafeInteger(input.section)||
      input.section<0||input.section>21)throw Error("INVALID_QUERY");
   const n=input.section;
+  // Only explicit server-resolved pilot access may read historical originals.
+  if(actor.knowledgeScope!=='pilot')return await readCollectiveSection(n,actor.collectiveRelease);
   const volume=n<=5?KB_DOCS[0]:n<=11?KB_DOCS[1]:KB_DOCS[2];
   const url="https://api.github.com/repos/"+KB_OWNER+"/"+KB_REPO+
     "/contents/docs/instituva-ai/knowledge/"+encodeURIComponent(volume)+
@@ -165,8 +168,8 @@ function approvedPath(path,role,action){
 }
 export async function readRepository(arg,actor,fetcher=fetch){
   if(!allowedObject(arg)||!["list","read"].includes(arg.operation))throw Error("INVALID_QUERY");
-  // Contracted institutions may consult only the existing curated collective knowledge source, not arbitrary pilot documentation.
-  if(actor.contractBound===true && actor.role!=="instituva_support" && !(arg.path==="docs/instituva-ai/knowledge"||arg.path?.startsWith("docs/instituva-ai/knowledge/")))throw Error("FORBIDDEN");
+  // All non-pilot actors (including support) use the approved collective projection only.
+  if(actor.knowledgeScope!=='pilot')throw Error('FORBIDDEN');
   const encoded=approvedPath(arg.path,actor.role,arg.operation);
   const url="https://api.github.com/repos/"+OWNER+"/"+REPO+"/contents/"+encoded+"?ref=main";
   const res=await fetcher(url,{headers:{Accept:"application/vnd.github+json"},signal:AbortSignal.timeout(9000)});
