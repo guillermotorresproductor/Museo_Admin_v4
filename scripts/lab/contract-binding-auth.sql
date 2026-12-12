@@ -104,13 +104,13 @@ BEGIN
 END $bridge$;
 REVOKE ALL ON FUNCTION catalog_lab.legacy_module_decision(uuid,text) FROM PUBLIC,anon,authenticated;
 CREATE OR REPLACE FUNCTION public.subscription_module_decision(p_museum uuid,p_module text)
-RETURNS text LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $
+RETURNS text LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
 BEGIN
  -- Newly offered ticket reconciliation has no grandfathered operational right.
  IF p_module='ticket_reconciliation' AND NOT EXISTS(SELECT 1 FROM catalog_lab.contract_release WHERE museum_id=p_museum)
  THEN RETURN 'SUBSCRIPTION_MODULE_BLOCKED'; END IF;
  RETURN catalog_lab.module_decision(p_museum,p_module);
-END $;
+END $$;
 REVOKE ALL ON FUNCTION public.subscription_module_decision(uuid,text) FROM PUBLIC,anon,authenticated;
 
 -- Public wrappers only for this isolated Auth acceptance stack, no exposure of the private schema.
