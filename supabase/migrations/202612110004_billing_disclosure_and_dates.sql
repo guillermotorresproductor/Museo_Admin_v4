@@ -2,6 +2,12 @@
 -- Does not delete invoices, documents, or historical rows, and does not charge Stripe.
 begin;
 
+-- Direct table access must not bypass billing disclosure in subscription_snapshot.
+-- Operational status and hiring eligibility remain available through the RPC.
+alter policy museum_subscriptions_read on public.museum_subscriptions
+  using (museum_id = public.current_user_museum_id()
+    and public.has_permission('system.configure') is true);
+
 drop function if exists public.subscription_record_stripe_invoice(text, text, text, text, text, text, integer, text, uuid, date, text);
 drop function if exists public.subscription_register_manual_invoice(text, integer, date, text, text, text, text, text);
 
