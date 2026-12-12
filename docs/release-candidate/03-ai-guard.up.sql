@@ -4,6 +4,7 @@ SET LOCAL lock_timeout='5s';
 SET LOCAL statement_timeout='60s';
 DO $$ BEGIN
  IF to_regnamespace('instituva_contract_private') IS NULL OR to_regnamespace('ai_rollout_private') IS NOT NULL
+ OR to_regprocedure('public.attendance_shift_timezone(uuid)') IS NULL
  OR to_regprocedure('public.instituva_ai_access()') IS NOT NULL OR NOT pg_has_role(current_user,'instituva_ai_reader','MEMBER')
  OR has_schema_privilege('instituva_ai_reader','public','CREATE') THEN RAISE EXCEPTION 'AI_RELEASE_PRECONDITION_FAILED'; END IF;
  IF btrim(replace(pg_get_functiondef('public.instituva_ai_read(jsonb)'::regprocedure),chr(13),''),E' \n\t') IS DISTINCT FROM 'CREATE OR REPLACE FUNCTION public.instituva_ai_read(p_request jsonb)
@@ -237,17 +238,22 @@ BEGIN
  m:=public.current_user_museum_id();
  IF m IS NULL THEN RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE='42501'; END IF;
  support:=public.current_support_context();
- IF support->>'id'=u::text AND support->>'museum_id'=m::text AND support->>'role'='instituva_support' AND support->>'status'='active' THEN
-  RETURN jsonb_build_object('user_id',u,'museum_id',m,'role','instituva_support','mode','support','contract_bound',EXISTS(SELECT 1 FROM instituva_contract_private.contract_release WHERE museum_id=m),'knowledge_scope',CASE WHEN EXISTS(SELECT 1 FROM ai_rollout_private.control c JOIN ai_rollout_private.institutions i ON i.museum_id=c.pilot_museum_id WHERE c.singleton AND i.museum_id=m AND i.mode='pilot' AND i.enabled) AND NOT EXISTS(SELECT 1 FROM instituva_contract_private.contract_release WHERE museum_id=m) THEN 'pilot' ELSE 'collective' END,'read_only',true);
- END IF;
+ IF EXISTS(SELECT 1 FROM public.profiles p WHERE p.id=u AND p.role='instituva_support') THEN
+  IF c->>'aal' IS DISTINCT FROM 'aal2' OR NOT EXISTS(SELECT 1 FROM public.profiles p WHERE p.id=u AND p.status IN ('active','activo'))
+   OR support->>'id' IS DISTINCT FROM u::text OR support->>'museum_id' IS DISTINCT FROM m::text
+   OR support->>'role' IS DISTINCT FROM 'instituva_support' OR support->>'status' IS DISTINCT FROM 'active'
+  THEN RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE='42501'; END IF;
+  r:='instituva_support';
+ ELSE
  IF (SELECT count(*) FROM public.employees e JOIN public.profiles p ON p.id=e.profile_id AND p.museum_id=e.museum_id WHERE p.id=u AND p.museum_id=m AND p.status IN ('active','activo') AND e.status='activo' AND e.access_profile IN ('administrador_general','director_ejecutivo','gerente_administrativo','gerente_museografica'))<>1 THEN RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE='42501'; END IF;
  SELECT e.access_profile INTO r FROM public.employees e WHERE e.profile_id=u AND e.museum_id=m AND e.status='activo' AND e.access_profile IN ('administrador_general','director_ejecutivo','gerente_administrativo','gerente_museografica');
+ END IF;
  SELECT * INTO rollout FROM ai_rollout_private.institutions WHERE museum_id=m AND enabled;
  IF NOT FOUND THEN RAISE EXCEPTION 'NOT_ENABLED' USING ERRCODE='42501'; END IF;
  IF rollout.mode='pilot' AND NOT EXISTS(SELECT 1 FROM ai_rollout_private.control WHERE singleton AND pilot_museum_id=m) THEN RAISE EXCEPTION 'NOT_ENABLED' USING ERRCODE='42501'; END IF;
  IF rollout.mode='contract' AND (NOT EXISTS(SELECT 1 FROM instituva_contract_private.contract_release WHERE museum_id=m) OR public.subscription_module_decision(m,'instituva_ai') IS NOT NULL) THEN RAISE EXCEPTION 'NOT_ENABLED' USING ERRCODE='42501'; END IF;
  IF rollout.mode='pilot' AND EXISTS(SELECT 1 FROM instituva_contract_private.contract_release WHERE museum_id=m) AND public.subscription_module_decision(m,'instituva_ai') IS NOT NULL THEN RAISE EXCEPTION 'NOT_ENABLED' USING ERRCODE='42501'; END IF;
- RETURN jsonb_build_object('user_id',u,'museum_id',m,'role',r,'mode',rollout.mode,'knowledge_scope',CASE WHEN rollout.mode='pilot' AND NOT EXISTS(SELECT 1 FROM instituva_contract_private.contract_release WHERE museum_id=m) THEN 'pilot' ELSE 'collective' END,'contract_bound',EXISTS(SELECT 1 FROM instituva_contract_private.contract_release WHERE museum_id=m),'read_only',true);
+ RETURN jsonb_build_object('user_id',u,'museum_id',m,'role',r,'mode',CASE WHEN r='instituva_support' THEN 'support' ELSE rollout.mode END,'knowledge_scope',CASE WHEN rollout.mode='pilot' AND NOT EXISTS(SELECT 1 FROM instituva_contract_private.contract_release WHERE museum_id=m) THEN 'pilot' ELSE 'collective' END,'contract_bound',EXISTS(SELECT 1 FROM instituva_contract_private.contract_release WHERE museum_id=m),'read_only',true);
 END $$;
 REVOKE ALL ON FUNCTION ai_rollout_private.access_context() FROM PUBLIC,anon,authenticated;
 -- Every contracted resource is mapped to commercial rights as well as existing RBAC.
@@ -283,8 +289,17 @@ END $$;
 REVOKE ALL ON FUNCTION ai_rollout_private.assert_resource(text,uuid,jsonb) FROM PUBLIC,anon,authenticated;
 -- Digest the current effective authorization, not private records. Binds ephemeral history and final response.
 CREATE FUNCTION public.instituva_ai_access() RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER STABLE SET search_path='' AS $$
-DECLARE ctx jsonb:=ai_rollout_private.access_context(); m uuid:=(ctx->>'museum_id')::uuid; perms jsonb; rights jsonb;
+DECLARE ctx jsonb:=ai_rollout_private.access_context(); m uuid:=(ctx->>'museum_id')::uuid; perms jsonb; rights jsonb; tz text;
 BEGIN
+ -- Reuse the existing attendance setting, never a user-selected institution or timezone.
+ BEGIN
+  tz:=public.attendance_shift_timezone(m);
+ EXCEPTION WHEN SQLSTATE 'P0001' THEN
+  IF SQLERRM IS DISTINCT FROM 'SHIFT_TIMEZONE_NOT_CONFIGURED' THEN RAISE; END IF;
+  tz:=NULL;
+ END;
+ IF tz IS NOT NULL AND NOT EXISTS(SELECT 1 FROM pg_catalog.pg_timezone_names WHERE name=tz) THEN tz:=NULL; END IF;
+ ctx:=ctx||jsonb_build_object('institution_timezone',tz);
  SELECT coalesce(jsonb_agg(jsonb_build_array(table_name,coalesce(public.has_permission(permission_code),false),CASE WHEN module_code IS NULL THEN true ELSE coalesce(public.module_profile_allows(module_code),false) END) ORDER BY table_name),'[]'::jsonb) INTO perms FROM instituva_ai_internal.resources;
  SELECT jsonb_agg(jsonb_build_array(code,public.subscription_module_decision(m,code) IS NULL) ORDER BY code) INTO rights
  FROM unnest(ARRAY['dashboard','employee_space','digital_clock','collections','finance','human_resources','inventory','events','forms','instituva_ai','rentals','memberships','ticket_reconciliation','notifications','ushers','maintenance','announcements']) code;
