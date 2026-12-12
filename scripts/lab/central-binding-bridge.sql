@@ -9,6 +9,32 @@ CREATE FUNCTION catalog_lab.binding_authorized(m uuid,p_central boolean) RETURNS
  ELSE public.current_user_museum_id()=m AND public.has_permission('system.configure') IS TRUE END
 $$;
 REVOKE ALL ON FUNCTION catalog_lab.binding_authorized(uuid,boolean) FROM PUBLIC,anon,authenticated;
+-- Keep both original museum-profile foreign keys. CENTRAL actors have separate typed references.
+ALTER TABLE public.subscription_events ADD COLUMN central_actor_id uuid REFERENCES central_private.staff(user_id) ON DELETE RESTRICT,
+ ADD CHECK(actor_id IS NULL OR central_actor_id IS NULL);
+ALTER TABLE public.audit_logs ADD COLUMN central_actor_id uuid REFERENCES central_private.staff(user_id) ON DELETE RESTRICT,
+ ADD CHECK(user_id IS NULL OR central_actor_id IS NULL);
+-- Reproduce production audit FK in the reduced fixture.
+ALTER TABLE public.audit_logs ADD FOREIGN KEY(user_id) REFERENCES public.profiles(id);
+CREATE FUNCTION catalog_lab.attribute_central_event() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE actor uuid:=auth.uid();
+BEGIN
+ IF EXISTS(SELECT 1 FROM catalog_lab.transition_permits p JOIN catalog_lab.binding_approvals a ON a.id=p.approval_id WHERE p.museum_id=NEW.museum_id AND p.actor_id=actor AND p.transaction_id=txid_current() AND a.central_authority)
+ THEN
+  IF TG_TABLE_NAME='subscription_events' THEN
+   IF NEW.actor_id IS DISTINCT FROM actor OR NEW.event_type<>'plan_change' THEN RAISE EXCEPTION 'INVALID_CENTRAL_AUDIT'; END IF;
+   NEW.central_actor_id:=actor; NEW.actor_id:=NULL;
+  ELSE
+   IF NEW.user_id IS DISTINCT FROM actor OR NEW.table_name<>'museum_subscriptions' OR NEW.action NOT IN ('subscription_plan_change','subscription_contract_binding') THEN RAISE EXCEPTION 'INVALID_CENTRAL_AUDIT'; END IF;
+   NEW.central_actor_id:=actor; NEW.user_id:=NULL;
+  END IF;
+ END IF;
+ RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION catalog_lab.attribute_central_event() FROM PUBLIC,anon,authenticated;
+CREATE TRIGGER lab_central_subscription_actor BEFORE INSERT ON public.subscription_events FOR EACH ROW EXECUTE FUNCTION catalog_lab.attribute_central_event();
+CREATE TRIGGER lab_central_audit_actor BEFORE INSERT ON public.audit_logs FOR EACH ROW EXECUTE FUNCTION catalog_lab.attribute_central_event();
+
 -- Extract one shared plan writer from original RPC; preserve capacity, price, compatibility and audit logic.
 DO $core$
 DECLARE s text; oldguard text:='  if m is null or public.has_permission(''system.configure'') is not true then'; oldname text:='CREATE OR REPLACE FUNCTION public.subscription_change_plan('; olddecl text:='  m uuid := public.current_user_museum_id();';
@@ -41,6 +67,10 @@ BEGIN
  -- Lock current session and grants in the local authorization fixture.
  PERFORM 1 FROM auth.sessions WHERE id=(auth.jwt()->>'session_id')::uuid AND user_id=actor FOR SHARE;
  IF NOT FOUND THEN RAISE EXCEPTION 'SESSION_FORBIDDEN' USING ERRCODE='42501'; END IF;
+ IF p_central THEN
+  PERFORM 1 FROM central_private.staff st JOIN central_private.institution_grants g ON g.user_id=st.user_id JOIN central_private.binding_grants w ON w.user_id=st.user_id AND w.institution_id=g.institution_id WHERE st.user_id=actor AND st.active AND g.institution_id=m AND g.central_role='ceo' AND g.active AND w.active FOR SHARE OF st,g,w;
+  IF NOT FOUND THEN RAISE EXCEPTION 'CHANGE_FORBIDDEN' USING errcode='42501'; END IF;
+ END IF;
  SELECT * INTO r FROM catalog_lab.binding_receipts WHERE request_id=p_request;
  IF FOUND THEN
   IF r.approval_id<>p_approval OR r.museum_id<>m OR r.actor_id<>actor THEN RAISE EXCEPTION 'IDEMPOTENCY_CONFLICT'; END IF;
@@ -72,9 +102,9 @@ BEGIN
  INSERT INTO catalog_lab.contract_release(museum_id,version,plan_code,approved_at)
  VALUES(m,a.target_version,a.target_plan,clock_timestamp())
  ON CONFLICT(museum_id) DO UPDATE SET version=excluded.version,plan_code=excluded.plan_code,approved_at=excluded.approved_at;
- DELETE FROM catalog_lab.transition_permits WHERE museum_id=m;
  result:=jsonb_build_object('museum_id',m,'plan_code',a.target_plan,'catalog_version',a.target_version,'replayed',false);
  PERFORM public.subscription_write_audit(m,'subscription_contract_binding',s.id,before_value,result||jsonb_build_object('approval_id',a.id,'approved_by',a.approved_by,'request_id',p_request,'reason',a.reason));
+ DELETE FROM catalog_lab.transition_permits WHERE museum_id=m;
  INSERT INTO catalog_lab.binding_receipts(request_id,approval_id,museum_id,actor_id,result) VALUES(p_request,p_approval,m,actor,result);
  RETURN result;
 END $$;
