@@ -244,6 +244,9 @@ $$;
 drop function if exists public.language_preference_explicit();
 drop function if exists public.language_resolve();
 
+-- This index was created by 202612110001, not by a historical migration.
+drop index if exists public.employees_account_active_museum_idx;
+
 drop table if exists public.subscription_invoices;
 drop table if exists public.subscription_legacy_compatibility;
 drop table if exists public.subscription_plan_modules;
