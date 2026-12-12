@@ -139,3 +139,11 @@ test('el idioma y la IA usan la preferencia del servidor', () => {
   assert.match(agent, /No traduzcas nombres propios/);
   assert.doesNotMatch(assistant, /sk_live|service_role key/i);
 });
+
+
+test('la búsqueda de cupos usa índice parcial por institución y conserva reversión', () => {
+  assert.match(migration, /create index employees_account_active_museum_idx\s+on public\.employees \(museum_id\) where status = 'activo';/);
+  assert.match(migration, /set local lock_timeout = '5s';/);
+  assert.match(rollback, /drop index if exists public\.employees_account_active_museum_idx;/);
+  assert.doesNotMatch(rollback, /drop table(?: if exists)? public\.employees\b/i);
+});
