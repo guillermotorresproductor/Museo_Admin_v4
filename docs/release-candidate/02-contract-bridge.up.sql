@@ -295,10 +295,10 @@ END $$;
 CREATE TABLE central_private.binding_grants(user_id uuid NOT NULL REFERENCES central_private.staff(user_id) ON DELETE RESTRICT,institution_id uuid NOT NULL REFERENCES public.museums(id) ON DELETE RESTRICT,active boolean NOT NULL DEFAULT false,PRIMARY KEY(user_id,institution_id));
 ALTER TABLE central_private.binding_grants ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON central_private.binding_grants FROM PUBLIC,anon,authenticated;
-CREATE TABLE instituva_contract_private.activation_control(singleton boolean PRIMARY KEY CHECK(singleton),enabled boolean NOT NULL DEFAULT false);
+CREATE TABLE instituva_contract_private.activation_control(singleton boolean PRIMARY KEY CHECK(singleton),enabled boolean NOT NULL DEFAULT false,ceo_user_id uuid REFERENCES central_private.staff(user_id) ON DELETE RESTRICT,CHECK(NOT enabled OR ceo_user_id IS NOT NULL));
 ALTER TABLE instituva_contract_private.activation_control ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON instituva_contract_private.activation_control FROM PUBLIC,anon,authenticated;
-INSERT INTO instituva_contract_private.activation_control VALUES(true,false);
+INSERT INTO instituva_contract_private.activation_control(singleton,enabled) VALUES(true,false);
 CREATE TABLE instituva_contract_private.binding_approvals(
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),museum_id uuid NOT NULL REFERENCES public.museums(id),
  actor_id uuid NOT NULL REFERENCES central_private.staff(user_id),approved_by uuid NOT NULL REFERENCES central_private.staff(user_id),
@@ -306,7 +306,8 @@ CREATE TABLE instituva_contract_private.binding_approvals(
  target_version text NOT NULL REFERENCES instituva_contract_private.releases(version),target_plan text NOT NULL REFERENCES public.subscription_plans(code),
  target_limit integer,target_cents integer,reason text NOT NULL CHECK(length(btrim(reason)) BETWEEN 1 AND 2000),
  valid_until timestamptz NOT NULL,effective_at timestamptz NOT NULL,approved_at timestamptz NOT NULL DEFAULT clock_timestamp(),revoked_at timestamptz,compatibility_verified boolean NOT NULL,contract_verified boolean NOT NULL,billing_verified boolean NOT NULL,
- CHECK(actor_id<>approved_by), CHECK(valid_until>approved_at), CHECK(revoked_at IS NULL OR revoked_at>=approved_at)
+ contract_evidence_sha256 text NOT NULL CHECK(contract_evidence_sha256 ~ '^[0-9a-f]{64}$'),billing_evidence_sha256 text NOT NULL CHECK(billing_evidence_sha256 ~ '^[0-9a-f]{64}$'),compatibility_evidence_sha256 text NOT NULL CHECK(compatibility_evidence_sha256 ~ '^[0-9a-f]{64}$'),
+ CHECK(actor_id=approved_by), CHECK(valid_until>approved_at), CHECK(revoked_at IS NULL OR revoked_at>=approved_at)
 );
 CREATE TABLE instituva_contract_private.binding_receipts(
  request_id uuid PRIMARY KEY,approval_id uuid NOT NULL UNIQUE REFERENCES instituva_contract_private.binding_approvals(id),
@@ -330,7 +331,7 @@ END $$;
 CREATE TRIGGER approval_guard BEFORE UPDATE OR DELETE ON instituva_contract_private.binding_approvals FOR EACH ROW EXECUTE FUNCTION instituva_contract_private.approval_guard();
 REVOKE ALL ON FUNCTION instituva_contract_private.approval_guard() FROM PUBLIC,anon,authenticated;
 CREATE FUNCTION instituva_contract_private.binding_authorized(m uuid) RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$
- SELECT central_private.can_read(m,'audit.read') AND EXISTS(SELECT 1 FROM central_private.binding_grants g WHERE g.user_id=auth.uid() AND g.institution_id=m AND g.active)
+ SELECT central_private.can_read(m,'audit.read') AND EXISTS(SELECT 1 FROM instituva_contract_private.activation_control c WHERE c.singleton AND c.ceo_user_id=auth.uid()) AND EXISTS(SELECT 1 FROM central_private.binding_grants g WHERE g.user_id=auth.uid() AND g.institution_id=m AND g.active)
 $$;
 REVOKE ALL ON FUNCTION instituva_contract_private.binding_authorized(uuid) FROM PUBLIC,anon,authenticated;
 ALTER TABLE public.subscription_events ADD COLUMN central_actor_id uuid REFERENCES central_private.staff(user_id) ON DELETE RESTRICT, ADD CONSTRAINT subscription_events_actor_exclusive CHECK(actor_id IS NULL OR central_actor_id IS NULL);
@@ -718,6 +719,7 @@ CREATE OR REPLACE FUNCTION public.subscription_change_plan(p_plan_code text,p_cu
 DECLARE m uuid:=public.current_user_museum_id();
 BEGIN
  IF m IS NULL OR public.has_permission('system.configure') IS NOT TRUE THEN RAISE EXCEPTION 'SUBSCRIPTION_FORBIDDEN' USING ERRCODE='42501'; END IF;
+ IF EXISTS(SELECT 1 FROM instituva_contract_private.activation_control WHERE singleton AND enabled) THEN RAISE EXCEPTION 'CENTRAL_APPROVAL_REQUIRED' USING ERRCODE='42501'; END IF;
  PERFORM instituva_contract_private.apply_plan_core(m,p_plan_code,p_custom_employee_limit,p_custom_monthly_cents,p_reason);
  RETURN public.subscription_snapshot();
 END $$;
@@ -738,7 +740,7 @@ BEGIN
  IF NOT FOUND THEN RAISE EXCEPTION 'SESSION_FORBIDDEN' USING ERRCODE='42501'; END IF;
   PERFORM 1 FROM central_private.staff st JOIN central_private.institution_grants g ON g.user_id=st.user_id JOIN central_private.binding_grants w ON w.user_id=st.user_id AND w.institution_id=g.institution_id WHERE st.user_id=actor AND st.active AND g.institution_id=m AND g.central_role='ceo' AND g.active AND w.active FOR SHARE OF st,g,w;
   IF NOT FOUND THEN RAISE EXCEPTION 'CHANGE_FORBIDDEN' USING errcode='42501'; END IF;
- PERFORM 1 FROM instituva_contract_private.activation_control WHERE singleton AND enabled FOR SHARE;
+ PERFORM 1 FROM instituva_contract_private.activation_control WHERE singleton AND enabled AND ceo_user_id=actor FOR SHARE;
  IF NOT FOUND THEN RAISE EXCEPTION 'ACTIVATION_DISABLED' USING ERRCODE='42501'; END IF;
  SELECT * INTO r FROM instituva_contract_private.binding_receipts WHERE request_id=p_request;
  IF FOUND THEN
@@ -749,10 +751,8 @@ BEGIN
  IF NOT FOUND THEN RAISE EXCEPTION 'APPROVAL_REQUIRED' USING ERRCODE='42501'; END IF;
  IF EXISTS(SELECT 1 FROM instituva_contract_private.binding_receipts WHERE approval_id=a.id) THEN RAISE EXCEPTION 'APPROVAL_ALREADY_USED'; END IF;
  IF a.revoked_at IS NOT NULL OR a.effective_at>clock_timestamp() OR a.valid_until<=clock_timestamp() OR NOT(a.compatibility_verified AND a.contract_verified AND a.billing_verified) THEN RAISE EXCEPTION 'APPROVAL_STALE_OR_UNVERIFIED'; END IF;
- -- Approval issuer is trusted server-side. No client write on approvals.
-  PERFORM 1 FROM central_private.staff st JOIN central_private.institution_grants g ON g.user_id=st.user_id JOIN central_private.binding_grants w ON w.user_id=st.user_id AND w.institution_id=g.institution_id
-    WHERE st.user_id IN(actor,a.approved_by) AND st.active AND g.institution_id=m AND g.central_role='ceo' AND g.active AND w.active FOR SHARE OF st,g,w;
-  IF (SELECT count(*) FROM central_private.staff st JOIN central_private.institution_grants g ON g.user_id=st.user_id JOIN central_private.binding_grants w ON w.user_id=st.user_id AND w.institution_id=g.institution_id WHERE st.user_id IN(actor,a.approved_by) AND st.active AND g.institution_id=m AND g.central_role='ceo' AND g.active AND w.active)<>2 THEN RAISE EXCEPTION 'APPROVAL_AUTHORITY_REVOKED' USING errcode='42501'; END IF;
+ -- GOV-CEN-002: one designated CEO, verified live session, scoped grant and immutable staged terms.
+ IF a.approved_by IS DISTINCT FROM actor THEN RAISE EXCEPTION 'APPROVAL_AUTHORITY_REVOKED' USING errcode='42501'; END IF;
  SELECT * INTO target FROM instituva_contract_private.releases WHERE version=a.target_version AND state='approved' FOR SHARE;
  IF NOT FOUND OR NOT instituva_contract_private.matrix_matches(a.target_version) OR EXISTS(SELECT 1 FROM instituva_contract_private.plan_modules pm LEFT JOIN instituva_contract_private.capability_evidence e USING(version,module_code) WHERE pm.version=a.target_version AND e.verified IS DISTINCT FROM true) THEN RAISE EXCEPTION 'RELEASE_NOT_READY'; END IF;
  SELECT * INTO s FROM public.museum_subscriptions WHERE museum_id=m FOR UPDATE;
@@ -767,7 +767,7 @@ BEGIN
  VALUES(m,a.target_version,a.target_plan,clock_timestamp())
  ON CONFLICT(museum_id) DO UPDATE SET version=excluded.version,plan_code=excluded.plan_code,approved_at=excluded.approved_at;
  result:=jsonb_build_object('museum_id',m,'plan_code',a.target_plan,'catalog_version',a.target_version,'replayed',false);
- PERFORM public.subscription_write_audit(m,'subscription_contract_binding',s.id,before_value,result||jsonb_build_object('approval_id',a.id,'approved_by',a.approved_by,'request_id',p_request,'reason',a.reason));
+ PERFORM public.subscription_write_audit(m,'subscription_contract_binding',s.id,before_value,result||jsonb_build_object('approval_id',a.id,'approved_by',a.approved_by,'request_id',p_request,'confirmation','explicit_contract_commit','confirmed_at',clock_timestamp(),'confirmation_session_id',(auth.jwt()->>'session_id')::uuid,'reason',a.reason));
  DELETE FROM instituva_contract_private.transition_permits WHERE museum_id=m;
  INSERT INTO instituva_contract_private.binding_receipts(request_id,approval_id,museum_id,actor_id,result) VALUES(p_request,p_approval,m,actor,result);
  RETURN result;
@@ -797,7 +797,7 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM instituva_contract_private.releases r WHERE r.version=a.target_version AND r.state='approved')
  OR NOT instituva_contract_private.matrix_matches(a.target_version)
  OR EXISTS(SELECT 1 FROM instituva_contract_private.plan_modules pm LEFT JOIN instituva_contract_private.capability_evidence e USING(version,module_code) WHERE pm.version=a.target_version AND e.verified IS DISTINCT FROM true)
- OR NOT EXISTS(SELECT 1 FROM central_private.staff st JOIN central_private.institution_grants g ON g.user_id=st.user_id JOIN central_private.binding_grants w ON w.user_id=st.user_id AND w.institution_id=g.institution_id WHERE st.user_id=a.approved_by AND st.active AND g.institution_id=p_institution AND g.central_role='ceo' AND g.active AND w.active)
+ OR a.approved_by IS DISTINCT FROM auth.uid()
  THEN RETURN jsonb_build_object('institution_id',p_institution,'plan_code',p_plan,'activation_enabled',false,'blocker','RELEASE_NOT_READY'); END IF;
  SELECT employee_limit,monthly_amount_cents INTO capacity,price FROM public.subscription_plans WHERE code=p_plan;
  IF p_plan='empresarial' THEN capacity:=a.target_limit;price:=a.target_cents; ELSIF a.target_limit IS NOT NULL OR a.target_cents IS NOT NULL THEN capacity:=NULL; END IF;
