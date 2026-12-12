@@ -47,14 +47,13 @@ Deno.serve(async(req:Request)=>{
     if(staffError||!Array.isArray(staff)||staff.length!==1)throw Error("FORBIDDEN");
     return verifyActor(profile,staff[0],user.id);
   })();
-  const stageHost=url==="https://lonpdmxdvbxuagqxztig.supabase.co";
-  const pilotMuseum="00000000-0000-0000-0000-000000000001";
-  // Production rollout is pinned to the one authorized museum, never all tenants.
-  const prodMuseum="a1f597f7-44a2-44b2-9214-93364c2a12ff";
-  const prodHost=url==="https://kfokfjngozgcwjpzxcsu.supabase.co";
-  const enabled=actor.role==="instituva_support" || (stageHost&&actor.museumId===pilotMuseum)||
-    (prodHost&&actor.museumId===prodMuseum);
-  if(!enabled)throw Error("NOT_ENABLED");
+  // Institution eligibility is authoritative in SQL; do not infer it from hostname or user metadata.
+  const assertLiveAccess=async()=>{
+    const {data:access,error}=await client.rpc("instituva_ai_access");
+    if(error||!access||access.read_only!==true||access.user_id!==actor.userId||
+      access.museum_id!==actor.museumId||access.role!==actor.role)throw Error("FORBIDDEN");
+  };
+  await assertLiveAccess();
   // Authenticated RPC executes as the exclusive NOLOGIN read-only SQL role.
   // No service key, database administrator credential, writes or direct table bypass.
   const reader=createRpcReader(client,actor);
@@ -102,6 +101,7 @@ Deno.serve(async(req:Request)=>{
    memoryKey,
    commercial:commercial&&commercial.read_only===true?commercial:null
   });
+  await assertLiveAccess(); // Discard in-flight results if session or institutional rollout was revoked.
   // Legacy chatbox staging contract: the already-published UI requires these fields.
   // This adapter changes no records or UI and never claims an operational action.
   const supported=new Set(["product","attendance","finance","collections","inventory",
