@@ -2,8 +2,11 @@
 import {readFileSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
-const c=JSON.parse(read('docs/architecture/commercial-catalog-candidate.json'));
+const rawManifest=read('docs/architecture/commercial-catalog-candidate.json');
+const digest=createHash('sha256').update(rawManifest,'utf8').digest('hex');
+const c=JSON.parse(rawManifest);
 assert.equal(c.version,'2026-12-12.candidate.1');
 assert.equal(c.offerings.length,17);assert.equal(new Set(c.offerings.map(o=>o.code)).size,17);
 assert.deepEqual(c.plans.map(p=>p.moduleCodes.length),[10,17,17]);
@@ -18,6 +21,10 @@ check("public.subscription_module_decision('"+B+"','rentals') IS NULL","02 inher
 check("catalog_lab.module_decision('"+A+"','memberships') IS NULL","03 unbound contract retains exact operational decision"),
 check("catalog_lab.module_decision('"+A+"','ticket_reconciliation') IS NOT NULL","04 new module not automatically granted"),
 check("NOT catalog_lab.release_ready("+q(c.version)+")","05 candidate blocked without evidence"),
+"SET LOCAL test.uid='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'; SET LOCAL test.configure='yes';",
+check("catalog_lab.account_projection()->>'catalog_version'='2026-12-11.1' AND catalog_lab.ai_projection()->>'catalog_version'='2026-12-11.1'","21 unbound Account and AI keep historical catalogue"),
+"DO $ BEGIN UPDATE catalog_lab.releases SET state='approved'; RAISE EXCEPTION 'unexpected'; EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'RELEASE_TRANSITION_BLOCKED' THEN RAISE; END IF; RAISE NOTICE 'PASS: 22 unverified release cannot be approved'; END $;",
+"DO $ BEGIN UPDATE catalog_lab.releases SET manifest_text=manifest_text||' '; RAISE EXCEPTION 'unexpected'; EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'RELEASE_IMMUTABLE' THEN RAISE; END IF; RAISE NOTICE 'PASS: 23 manifest is immutable even as candidate'; END $;",
 "UPDATE catalog_lab.capability_evidence SET verified=true WHERE module_code<>'ticket_reconciliation';",
 check("NOT catalog_lab.release_ready("+q(c.version)+")","06 one missing capability blocks release"),
 // Simulate a bad binding; never permit candidate state to grant access.
@@ -26,10 +33,29 @@ check("NOT catalog_lab.release_ready("+q(c.version)+")","06 one missing capabili
 check("catalog_lab.module_decision('"+A+"','collections') IS NOT NULL","07 unapproved release denies access even with binding"),
 check("catalog_lab.module_decision('"+B+"','rentals') IS NULL","08 other museum remains unchanged"),
 "UPDATE catalog_lab.capability_evidence SET verified=true;",
+"DELETE FROM catalog_lab.plan_modules WHERE plan_code='esencial' AND module_code='collections';",
+check("NOT catalog_lab.release_ready("+q(c.version)+")","24 missing expected module blocks release despite evidence"),
+"INSERT INTO catalog_lab.plan_modules VALUES ("+q(c.version)+",'esencial','collections');",
+"INSERT INTO catalog_lab.plan_modules VALUES ("+q(c.version)+",'esencial','rentals');",
+check("NOT catalog_lab.release_ready("+q(c.version)+")","25 extra entitlement blocks release"),
+"DELETE FROM catalog_lab.plan_modules WHERE plan_code='esencial' AND module_code='rentals';",
+"UPDATE public.subscription_plans SET monthly_amount_cents=99999 WHERE code='esencial';",
+check("NOT catalog_lab.release_ready("+q(c.version)+")","26 operational price drift blocks release"),
+"UPDATE public.subscription_plans SET monthly_amount_cents=100000 WHERE code='esencial';",
 check("catalog_lab.release_ready("+q(c.version)+")","09 synthetic evidence complete enables review gate"),
 // The following tests simulate approval only; not an approval mechanism.
 "UPDATE catalog_lab.releases SET state='approved' WHERE version="+q(c.version)+";",
 check("catalog_lab.module_decision('"+A+"','digital_clock') IS NULL","10 approved new contract has verified new offering"),
+check("catalog_lab.account_projection()->>'catalog_version'="+q(c.version)+" AND catalog_lab.ai_projection()->>'catalog_version'="+q(c.version),"27 approved contract returns same release to Account and AI"),
+check("(SELECT jsonb_agg(p-'display_name'-'currency' ORDER BY (p->>'monthly_amount_cents')::integer) FROM jsonb_array_elements(catalog_lab.account_projection()->'catalog') p)=catalog_lab.ai_projection()->'plans'","28 Account and AI receive exactly the same commercial terms and modules"),
+check("catalog_lab.ai_projection()->>'read_only'='true' AND NOT(catalog_lab.ai_projection() ? 'invoices')","29 AI context remains read-only without invoices"),
+"SET LOCAL test.configure='no';",
+check("catalog_lab.ai_projection()->>'commercial_disclosed'='false' AND catalog_lab.ai_projection()->'museum_plan_code'='null'::jsonb","30 restricted AI caller sees no museum plan"),
+"SET LOCAL test.configure='yes';",
+"DO $ BEGIN DELETE FROM catalog_lab.plan_modules WHERE plan_code='esencial' AND module_code='collections'; RAISE EXCEPTION 'unexpected'; EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'RELEASE_IMMUTABLE' THEN RAISE; END IF; RAISE NOTICE 'PASS: 31 approved entitlement matrix is immutable'; END $;",
+"SET LOCAL test.uid='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';",
+check("catalog_lab.account_projection()->>'catalog_version'='2026-12-11.1' AND catalog_lab.ai_projection()->>'catalog_version'='2026-12-11.1'","32 other museum remains on original release"),
+"SET LOCAL test.uid='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';",
 check("catalog_lab.module_decision('"+A+"','memberships') IS NOT NULL","11 approved new Essential excludes membership"),
 check("public.subscription_module_decision('"+A+"','memberships') IS NULL","12 original production decision remains unchanged in parallel"),
 check("catalog_lab.module_decision('"+A+"','ticket_reconciliation') IS NOT NULL","13 Essential cannot access ticket reconciliation"),
@@ -48,6 +74,6 @@ check("(SELECT count(*) FROM public.subscription_plan_modules)=38","19 original 
 const boot=execFileSync(process.execPath,['scripts/test-account-incremental.mjs','--http-after-rollback'],{encoding:'utf8',maxBuffer:20*1024*1024});
 process.stdout.write(boot+'\n'+read('scripts/catalog-version-lab.sql')+'\n'+
 "CREATE FUNCTION catalog_lab.assert_true(ok boolean,label text) RETURNS void LANGUAGE plpgsql AS $$ BEGIN IF ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL: %',label; END IF; RAISE NOTICE 'PASS: %',label; END $$;\n"+
-"INSERT INTO catalog_lab.releases VALUES ("+q(c.version)+",'candidate');\n"+
+"INSERT INTO catalog_lab.releases VALUES ("+q(c.version)+",'candidate',"+q(rawManifest)+","+q(digest)+");\n"+
 "INSERT INTO catalog_lab.plan_modules VALUES "+seed+";\n"+
 "INSERT INTO catalog_lab.capability_evidence SELECT DISTINCT version,module_code,false FROM catalog_lab.plan_modules;\n"+tests.join('\n')+'\n');
