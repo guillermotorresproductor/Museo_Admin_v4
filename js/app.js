@@ -20,7 +20,7 @@ const appPages = {
   "documento-ingreso.html": { title: "Documento de ingreso", subtitle: "Impresión del expediente desde el snapshot contractual." },
   "devolucion-obras.html": { title: "Devolución de obras", subtitle: "Entrega documentada de custodia, sin transferir titularidad ni borrar el expediente." },
   "documento-devolucion.html": { title: "Documento de devolución", subtitle: "Impresión del expediente oficial de devolución." },
-  "suscripciones.html": { title: "Suscripciones", subtitle: "Plan, cupo de empleados y estado de la suscripción del museo." },
+  "suscripciones.html": { title: "Cuenta INSTITUVA", subtitle: "Plan, cupo de empleados y estado de la suscripción del museo." },
   "horarios.html": { title: "Horarios", subtitle: "Programación semanal del personal." },
   "administracion.html": { title: "Administración", subtitle: "Dirección ejecutiva, recursos humanos, notificaciones, nómina y finanzas." },
   "recursos-humanos.html": { title: "Recursos Humanos", subtitle: "Directorio de empleados del museo." },
@@ -113,7 +113,7 @@ const moduleShortcutGroups = [
       { href: "recursos-humanos.html", label: "Recursos Humanos", icon: "users" },
       { href: "notificaciones.html", label: "Notificaciones", icon: "bell" },
       { href: "finanzas.html", label: "Finanzas", icon: "dollar" },
-      { href: "suscripciones.html", label: "Suscripciones", icon: "shield" }
+      { href: "suscripciones.html", label: "Cuenta INSTITUVA", icon: "shield" }
     ]
   }
 ];

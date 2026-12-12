@@ -1,0 +1,5 @@
+# Catálogo comercial versionado — GOV-COM-001
+
+La fuente comercial aprobada de definiciones es `Instituva_Web/src/data/subscription-catalog.json` (versión 2026-12-11.1). La aplicación mantiene una copia de código generada `js/subscription-catalog.js`, sin llamadas cruzadas entre website y museos. La base operacional continúa siendo autoridad para precio y cupo: la vista usa `subscription_snapshot` y rechaza presentar detalle incompatible con su copia comercial. No es un mecanismo de autorización de módulos. No contiene datos privados. Las traducciones es/en son fundación de catálogo, no un motor lingüístico global.
+
+Al modificar el catálogo, generar la copia del otro repositorio y verificar paridad exacta, las tablas estáticas del website, registro, Stripe, backend, permisos y conocimiento IA antes de publicar. No se permite activar contratos ni cobros por sincronizar archivos. Las comprobaciones cruzadas requieren ejecución independiente; todavía no existe automatización de promoción entre repositorios. No usar catálogo comercial para otorgar permisos RBAC/RLS.

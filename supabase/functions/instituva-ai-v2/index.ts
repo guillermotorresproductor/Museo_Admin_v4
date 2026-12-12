@@ -92,11 +92,20 @@ Deno.serve(async(req:Request)=>{
     "instituva-ai-v2-memory-readonly-20261203|"+secret));
   const memoryKey=btoa(String.fromCharCode(...new Uint8Array(hash)))
     .replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
+  const {data:commercialRaw}=await client.rpc("instituva_ai_account_context");
+  const disclosed=commercialRaw?.commercial_disclosed===true;
+  const commercial=commercialRaw&&commercialRaw.read_only===true?{
+    read_only:true,language:commercialRaw.language,catalog_version:commercialRaw.catalog_version,
+    plans:commercialRaw.plans,commercial_disclosed:disclosed,
+    museum_plan_code:disclosed?commercialRaw.museum_plan_code:null,
+    museum_status:disclosed?commercialRaw.museum_status:null
+  }:null;
   const answer=await answerQuestion({
    question:prompt,
    historyToken:typeof token==="string"?token:null,actor,client,reader,
    apiKey,
-   memoryKey
+   memoryKey,
+   commercial:commercial&&commercial.read_only===true?commercial:null
   });
   // Legacy chatbox staging contract: the already-published UI requires these fields.
   // This adapter changes no records or UI and never claims an operational action.

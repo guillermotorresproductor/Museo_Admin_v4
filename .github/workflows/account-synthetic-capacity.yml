@@ -1,0 +1,81 @@
+name: Account synthetic capacity validation
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations/202612110001_account_instituva_enforcement.sql'
+      - 'supabase/migrations/20261211000[234]*.sql'
+      - 'scripts/202612110001_account_instituva_enforcement_rollback.sql'
+      - 'scripts/test-account-capacity-index.mjs'
+      - 'scripts/test-account-incremental.mjs'
+      - 'scripts/test-account-http.mjs'
+      - 'scripts/20261211000[234]*_rollback.sql'
+      - 'supabase/tests/account-instituva-phase.test.mjs'
+      - 'tests/account-language.test.mjs'
+      - 'tests/subscription-account.test.mjs'
+      - '.github/workflows/account-synthetic-capacity.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17.6
+        env:
+          POSTGRES_PASSWORD: synthetic-ci-only
+          POSTGRES_DB: account_synthetic
+        options: >-
+          --health-cmd "pg_isready -U postgres -d account_synthetic"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Account contract tests
+        run: node --test supabase/tests/account-instituva-phase.test.mjs tests/account-language.test.mjs tests/subscription-account.test.mjs
+      - name: Execute actual index DDL on 200000 synthetic employees
+        shell: bash
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          node scripts/test-account-capacity-index.mjs | docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d account_synthetic
+
+      - name: Validate four incremental migrations and atomic reversal
+        shell: bash
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          docker exec "$PG_CONTAINER" createdb -U postgres account_incremental_synthetic
+          node scripts/test-account-incremental.mjs --http-after-rollback | docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d account_incremental_synthetic
+
+      - name: Signed JWT HTTP isolation through PostgREST
+        shell: bash
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          export ACCOUNT_TEST_JWT_SECRET="$(openssl rand -hex 32)"
+          echo "::add-mask::$ACCOUNT_TEST_JWT_SECRET"
+          pg_ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$PG_CONTAINER")"
+          network="$(docker inspect -f '{{range $name, $value := .NetworkSettings.Networks}}{{$name}}{{end}}' "$PG_CONTAINER")"
+          test -n "$pg_ip" && test -n "$network"
+          trap 'docker rm -f account-http-test >/dev/null 2>&1 || true' EXIT
+          docker run -d --rm --name account-http-test --network "$network" -p 127.0.0.1:33000:3000 \
+            -e "PGRST_DB_URI=postgres://account_test_authenticator:synthetic-http-only@$pg_ip:5432/account_incremental_synthetic" \
+            -e PGRST_DB_SCHEMAS=public -e PGRST_DB_ANON_ROLE=anon \
+            -e "PGRST_JWT_SECRET=$ACCOUNT_TEST_JWT_SECRET" \
+            postgrest/postgrest:v12.2.12
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:33000/ >/dev/null; then break; fi
+            sleep 1
+          done
+          node scripts/test-account-http.mjs
