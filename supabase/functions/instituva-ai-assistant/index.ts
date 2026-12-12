@@ -1,5 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders } from "../_shared/security.ts";
+import {instituvaCommercialContext} from "../_shared/commercial-context-guard.mjs";
 import { findProductKnowledge } from "./product-knowledge.ts";
 import { findIncidentRunbooks } from "./incident-runbooks.ts";
 import { requiredPermissionsForMode, assertActiveMuseumProfile, assertTenantRows, assertEmployeeTenantRows } from "./tenant-guard.ts";
@@ -731,15 +732,8 @@ Deno.serve(async (req: Request) => {
       sources=[...sources,...guides.map(item=>item.source+" @ "+item.commit+" [guía documental]")];
       evidence={...evidence,incident_guides:guides.length};
     }
-    const {data:commercial}=await caller.rpc("instituva_ai_account_context");
-    const disclosed=commercial?.commercial_disclosed===true;
-    const accountContext=commercial&&commercial.read_only===true?{
-      read_only:true,language:commercial.language,language_explicit:commercial.language_explicit,
-      catalog_version:commercial.catalog_version,currency:commercial.currency,plans:commercial.plans,
-      commercial_disclosed:disclosed,
-      museum_plan_code:disclosed?commercial.museum_plan_code:null,
-      museum_status:disclosed?commercial.museum_status:null
-    }:null;
+    const {data:commercial,error:commercialError}=await caller.rpc("instituva_ai_account_context");
+    const accountContext=commercialError?null:instituvaCommercialContext.normalizeAi(commercial);
     const replyLanguage=accountContext?.language==="en"?"en":"es";
     const key = Deno.env.get("OPENAI_API_KEY");
     if (!key) throw Error("NOT_CONFIGURED");
@@ -760,7 +754,7 @@ Deno.serve(async (req: Request) => {
       body:JSON.stringify({
         model:MODEL,store:false,max_output_tokens:ANSWER_LIMIT,
         text:{format:DIAGNOSTIC_FORMAT},
-        instructions:`Eres el asistente de soporte general de INSTITUVA, con especializaciones en Finanzas, Asistencia/Nómina, Colecciones, Inventario y Operaciones. ${replyLanguage==="en"?"Respond in concise professional English unless the user explicitly asks for another language.":"Responde en español breve y profesional, salvo que el usuario pida explícitamente otro idioma."} No traduzcas nombres propios, identificadores, valores almacenados ni documentos históricos. ${accountContext?"Usa solo el catálogo público del servidor que viene en el expediente; no inventes precios ni módulos.":"Si el expediente no trae el catálogo comercial del servidor, no inventes precios ni módulos."} ${accountContext?.commercial_disclosed===true?"El plan del museo está autorizado para este usuario. No menciones facturas, referencias ni importes cobrados.":"No afirmes el plan, las facturas, las referencias ni los importes cobrados de este museo."}
+        instructions:`Eres el asistente de soporte general de INSTITUVA, con especializaciones en Finanzas, Asistencia/Nómina, Colecciones, Inventario y Operaciones. ${replyLanguage==="en"?"Respond in concise professional English unless the user explicitly asks for another language.":"Responde en español breve y profesional, salvo que el usuario pida explícitamente otro idioma."} No traduzcas nombres propios, identificadores, valores almacenados ni documentos históricos. ${accountContext?.catalog_version?"Usa solo el catálogo efectivo del servidor que viene en el expediente; no inventes precios ni módulos. No es evidencia de disponibilidad operativa ni autoriza otra versión comercial.":"Si el expediente no trae el catálogo comercial del servidor, no inventes precios ni módulos."} ${accountContext?.commercial_disclosed===true?"El plan del museo está autorizado para este usuario. No menciones facturas, referencias ni importes cobrados.":"No afirmes el plan, las facturas, las referencias ni los importes cobrados de este museo."}
 Tu única base factual son los EXTRACTOS VERIFICADOS que se te entregan. NO conoces por defecto todo el repositorio ni los datos reales del museo.
 Si el contexto está incompleto o desactualizado, dilo expresamente. Si no hay fuentes pertinentes, recomienda consultar el manual o personal autorizado.
 Las referencias a archivos describen el repositorio, no conceden acceso al código ni a información confidencial.
