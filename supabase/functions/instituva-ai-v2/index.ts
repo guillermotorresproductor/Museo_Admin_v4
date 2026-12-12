@@ -4,6 +4,7 @@ import {instituvaCommercialContext} from "../_shared/commercial-context-guard.mj
 import {verifyActor} from "./catalog.mjs";
 import {createRpcReader} from "./reader.mjs";
 import {answerQuestion} from "./agent.mjs";
+import {verifyCollectiveRelease} from "./collective-knowledge.mjs";
 
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{
  status,headers:{...corsHeaders,"Content-Type":"application/json","Cache-Control":"no-store"}});
@@ -56,6 +57,13 @@ Deno.serve(async(req:Request)=>{
     return access;
   };
   const initialAccess=await assertLiveAccess();
+  const knowledgeScope=initialAccess.mode==='pilot'&&initialAccess.contract_bound===false?'pilot':'collective';
+  const loadCollective=async()=>{
+    const {data:release,error}=await client.rpc('instituva_collective_release');
+    if(error||!await verifyCollectiveRelease(release))throw Error('NOT_ENABLED');
+    return release;
+  };
+  const collectiveRelease=knowledgeScope==='collective'?await loadCollective():null;
   // Authenticated RPC executes as the exclusive NOLOGIN read-only SQL role.
   // No service key, database administrator credential, writes or direct table bypass.
   const reader=createRpcReader(client,actor);
@@ -91,20 +99,21 @@ Deno.serve(async(req:Request)=>{
   const secret=Deno.env.get("INSTITUVA_AI_MEMORY_SECRET")||apiKey;
   if(!secret)throw Error("NOT_CONFIGURED");
   const hash=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(
-    "instituva-ai-v2-memory-scope-v2|"+secret+"|"+initialAccess.scope_fingerprint));
+    "instituva-ai-v2-memory-scope-v2|"+secret+"|"+initialAccess.scope_fingerprint+"|"+(collectiveRelease?.sha256??"pilot")));
   const memoryKey=btoa(String.fromCharCode(...new Uint8Array(hash)))
     .replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
   const {data:commercialRaw,error:commercialError}=await client.rpc("instituva_ai_account_context");
   const commercial=commercialError?null:instituvaCommercialContext.normalizeAi(commercialRaw);
   const answer=await answerQuestion({
    question:prompt,
-   historyToken:typeof token==="string"?token:null,actor:{...actor,contractBound:initialAccess.contract_bound===true},client,reader,
+   historyToken:typeof token==="string"?token:null,actor:{...actor,contractBound:initialAccess.contract_bound===true,knowledgeScope,collectiveRelease},client,reader,
    apiKey,
    memoryKey,
    commercial:commercial&&commercial.read_only===true?commercial:null
   });
   const finalAccess=await assertLiveAccess(); // Discard results when the authorization scope changes mid-turn.
   if(finalAccess.scope_fingerprint!==initialAccess.scope_fingerprint)throw Error("FORBIDDEN");
+  if(collectiveRelease&&(await loadCollective()).sha256!==collectiveRelease.sha256)throw Error('FORBIDDEN');
   // Legacy chatbox staging contract: the already-published UI requires these fields.
   // This adapter changes no records or UI and never claims an operational action.
   const supported=new Set(["product","attendance","finance","collections","inventory",
