@@ -38,8 +38,8 @@ function accountLanguage(state) {
 function accountText(language, key) {
   return instituvaI18n.text('account', language === 'en' ? 'en' : 'es', key);
 }
-function accountModuleLabels(codes, language) {
-  return codes.map(code => instituvaSubscriptionCatalog.modules[code][language === 'en' ? 'en' : 'es']);
+function accountModuleLabels(codes, language, version) {
+  return codes.map(code => instituvaCommercialContext.moduleLabel(version,code,language));
 }
 function accountStatusLabel(language, status) {
   const key = { active: 'active', pending: 'pending', past_due: 'pastDue', canceled: 'canceled', legacy_access: 'legacy', unsubscribed: 'unsubscribed' }[status];
@@ -176,13 +176,18 @@ function renderSubscription(state) {
     if (state.billing_visible === true) host.append(accountLink(accountText(language, 'billingLink'), '#facturacion', 'account-link account-billing-link'));
     return;
   }
-  const baseModules = accountModuleLabels(accountPlanDescriptions.esencial.modules, language);
-  const additionalModules = accountModuleLabels(accountPlanDescriptions.profesional.modules.filter(code => !accountPlanDescriptions.esencial.modules.includes(code)), language);
+  const bound=state.catalog_binding_verified===true;
+  const change=document.querySelector('#subscription-change');
+  if(change&&bound)change.hidden=true;
+  const baseCodes=catalog.find(p=>p.code==='esencial').modules;
+  const additionalCodes=catalog.find(p=>p.code==='profesional').modules.filter(code=>!baseCodes.includes(code));
+  const baseModules=accountModuleLabels(baseCodes,language,state.catalog_version);
+  const additionalModules=accountModuleLabels(additionalCodes,language,state.catalog_version);
   if (selected) {
     const description = accountPlanDescriptions[selected.code].labels[language];
     const active = state.plan_code === selected.code;
     const expected = accountPlanDescriptions[selected.code];
-    if (selected.monthly_amount_cents !== expected.monthlyCents || selected.employee_limit !== expected.employeeLimit || (selected.currency && selected.currency !== instituvaSubscriptionCatalog.currency) || !accountModulesMatch(selected.modules, expected.modules)) {
+    if (selected.monthly_amount_cents !== expected.monthlyCents || selected.employee_limit !== expected.employeeLimit || (selected.currency && selected.currency !== instituvaSubscriptionCatalog.currency)) {
       host.append(accountElement('p', accountText(language, 'reconcile')));
       return;
     }
@@ -195,7 +200,7 @@ function renderSubscription(state) {
     summary.append(
       accountField(accountText(language, 'monthly'), price + accountText(language, 'perMonth')),
       accountField(accountText(language, 'employees'), seats),
-      accountField(accountText(language, 'agents'), description.agents),
+      accountField(accountText(language, 'agents'), bound ? 'INSTITUVA IA' : description.agents),
       accountField(accountText(language, 'storage'), description.storage),
       accountField(accountText(language, 'support'), description.support),
       accountField(accountText(language, 'response'), description.response),
@@ -204,7 +209,7 @@ function renderSubscription(state) {
     );
     host.append(summary, accountElement('h3', accountText(language, 'included')));
     const list = accountElement('ul', null, 'account-features');
-    const modules = selected.code === 'esencial' ? baseModules : [...baseModules, ...additionalModules];
+    const modules = accountModuleLabels(selected.modules,language,state.catalog_version);
     if (selected.code === 'empresarial') modules.push(accountText(language, 'customConfiguration'), accountText(language, 'customIntegrations'), accountText(language, 'customDevelopment'));
     for (const name of [...modules, accountText(language, 'platformUpdates')]) list.append(accountElement('li', name));
     host.append(list);
@@ -298,6 +303,7 @@ function bindSubscriptionAdmin() {
       // A fresh read catches obvious capacity conflicts. The database still needs an atomic downgrade guard.
       const fresh = await loadSubscription();
       if (typeof instituvaCommercialContext === 'undefined' || !instituvaCommercialContext.accountMatches(fresh)) throw new Error('SUBSCRIPTION_CATALOG_MISMATCH');
+      if (fresh.catalog_binding_verified===true) throw new Error('VERSIONED_TRANSITION_REQUIRED');
       const contracted = fresh.catalog?.find(item => item.code === selected);
       if (!contracted || !Object.hasOwn(accountPlanDescriptions, selected)) throw new Error('SUBSCRIPTION_PLAN_UNKNOWN');
       const expected = accountPlanDescriptions[selected];
