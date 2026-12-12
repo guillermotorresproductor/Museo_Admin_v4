@@ -32,6 +32,8 @@ SELECT module_lab.assert_true(jsonb_array_length(module_lab.list(true))=0,'A18 r
 RESET ROLE;
 SELECT module_lab.assert_true((SELECT count(*) FROM public.audit_logs WHERE table_name='institutional_announcements' AND action='READ')=1 AND (SELECT count(*) FROM public.audit_logs WHERE table_name='institutional_announcements' AND action='ARCHIVE')=1,'A19 exactly one read and archive audit');
 SELECT module_lab.assert_true(NOT has_function_privilege('anon','module_lab.publish(text,text,uuid)','EXECUTE') AND NOT has_function_privilege('anon','module_lab.list(boolean)','EXECUTE'),'A20 anon has no facade privileges');
+DO $$ BEGIN UPDATE public.institutional_announcements SET body='rewritten'; RAISE EXCEPTION 'unexpected'; EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'ANNOUNCEMENT_IMMUTABLE' THEN RAISE; END IF; RAISE NOTICE 'PASS: A23 published content cannot be rewritten'; END $$;
+DO $$ BEGIN DELETE FROM public.institutional_announcements; RAISE EXCEPTION 'unexpected'; EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'ANNOUNCEMENT_IMMUTABLE' THEN RAISE; END IF; RAISE NOTICE 'PASS: A24 archived content cannot be deleted'; END $$;
 -- Only change synthetic subscription row; original product logic remains untouched.
 UPDATE public.museum_subscriptions SET plan_code='esencial' WHERE museum_id='11111111-1111-4111-8111-111111111111';
 SET LOCAL test.uid='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
