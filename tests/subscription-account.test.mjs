@@ -109,3 +109,14 @@ test('a server module list that disagrees with the catalog fails closed',()=>{
   assert.match(host.textContent,/requiere conciliación/);
   assert.ok(!flatten(host).some(e=>e.className==='account-features'));
 });
+
+
+test('contracted plan uses the selected language on account and billing',()=>{
+  const {render,state,host,location}=setup();
+  const active={...state,language:'en',plan_code:'profesional',plan_name:'Profesional',status:'active',employee_limit:25,billing_visible:true};
+  for(const hash of ['', '#facturacion']) {
+    location.hash=hash;render(active);
+    assert.match(host.textContent,/Professional/);
+    assert.doesNotMatch(host.textContent,/Profesional/);
+  }
+});
