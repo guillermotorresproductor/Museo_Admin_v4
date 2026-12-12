@@ -18,9 +18,9 @@ CREATE TABLE ticket_lab.events(
  occurred_on date NOT NULL,finance_key uuid NOT NULL DEFAULT gen_random_uuid() UNIQUE,PRIMARY KEY(provider,provider_account,event_id)
 );
 CREATE TABLE ticket_lab.approvals(
- batch_id uuid PRIMARY KEY REFERENCES ticket_lab.batches(id),reviewer_id uuid NOT NULL REFERENCES public.profiles(id),
+ batch_id uuid PRIMARY KEY REFERENCES ticket_lab.batches(id),museum_id uuid NOT NULL REFERENCES public.museums(id),reviewer_id uuid NOT NULL REFERENCES public.profiles(id),
  deposit_reference text NOT NULL, deposit_cents bigint NOT NULL, checked_manual_overlap boolean NOT NULL CHECK(checked_manual_overlap),
- approved_at timestamptz NOT NULL DEFAULT now(),UNIQUE(deposit_reference)
+ approved_at timestamptz NOT NULL DEFAULT now(),UNIQUE(museum_id,deposit_reference)
 );
 CREATE TABLE ticket_lab.receipts(batch_id uuid PRIMARY KEY REFERENCES ticket_lab.batches(id),actor_id uuid NOT NULL REFERENCES public.profiles(id),movements jsonb NOT NULL,posted_at timestamptz NOT NULL DEFAULT now());
 DO $$ DECLARE t text; BEGIN FOREACH t IN ARRAY ARRAY['accounts','entitlements','line_map','batches','events','approvals','receipts'] LOOP EXECUTE format('ALTER TABLE ticket_lab.%I ENABLE ROW LEVEL SECURITY',t); END LOOP; END $$;
@@ -87,7 +87,7 @@ BEGIN
   IF a.reviewer_id<>auth.uid() OR a.deposit_reference<>p_deposit_reference OR a.deposit_cents<>p_deposit_cents THEN RAISE EXCEPTION 'APPROVAL_CONFLICT'; END IF;
   RETURN jsonb_build_object('id',b.id,'replayed',true);
  END IF;
- INSERT INTO ticket_lab.approvals(batch_id,reviewer_id,deposit_reference,deposit_cents,checked_manual_overlap) VALUES(b.id,auth.uid(),p_deposit_reference,p_deposit_cents,true);
+ INSERT INTO ticket_lab.approvals(batch_id,museum_id,reviewer_id,deposit_reference,deposit_cents,checked_manual_overlap) VALUES(b.id,m,auth.uid(),p_deposit_reference,p_deposit_cents,true);
  RETURN jsonb_build_object('id',b.id,'replayed',false);
 END $$;
 CREATE FUNCTION ticket_lab.post(p_batch uuid) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
@@ -103,9 +103,16 @@ BEGIN
  IF FOUND THEN RETURN jsonb_build_object('id',b.id,'replayed',true,'movements',r.movements); END IF;
  SELECT * INTO a FROM ticket_lab.approvals WHERE batch_id=b.id;
  IF NOT FOUND OR a.reviewer_id=auth.uid() OR a.deposit_cents<>b.reported_cents OR NOT a.checked_manual_overlap THEN RAISE EXCEPTION 'INDEPENDENT_APPROVAL_REQUIRED'; END IF;
- IF NOT EXISTS(SELECT 1 FROM ticket_lab.accounts WHERE provider=b.provider AND provider_account=b.provider_account AND museum_id=m AND enabled) THEN RAISE EXCEPTION 'PROVIDER_NOT_AUTHORIZED'; END IF;
+ PERFORM 1 FROM ticket_lab.accounts WHERE provider=b.provider AND provider_account=b.provider_account AND museum_id=m AND enabled FOR SHARE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'PROVIDER_NOT_AUTHORIZED'; END IF;
+ PERFORM 1 FROM ticket_lab.entitlements WHERE museum_id=m AND enabled FOR SHARE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'TICKET_FORBIDDEN' USING ERRCODE='42501'; END IF;
+ PERFORM 1 FROM ticket_lab.finance_grants WHERE user_id=auth.uid() AND can_review AND can_post FOR SHARE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'TICKET_FORBIDDEN' USING ERRCODE='42501'; END IF;
+ PERFORM 1 FROM ticket_lab.finance_grants g JOIN public.profiles p ON p.id=g.user_id WHERE g.user_id=a.reviewer_id AND g.can_review AND p.museum_id=m FOR SHARE OF g,p;
+ IF NOT FOUND OR a.museum_id<>m THEN RAISE EXCEPTION 'REVIEW_AUTHORITY_REVOKED'; END IF;
  FOR e IN SELECT * FROM ticket_lab.events WHERE batch_id=b.id ORDER BY event_id LOOP
-  SELECT l.id INTO line FROM ticket_lab.line_map map JOIN public.finance_budget_lines l ON l.id=map.budget_line_id AND l.museum_id=map.museum_id WHERE map.museum_id=m AND map.category=e.category AND l.record_type='income';
+  SELECT l.id INTO line FROM ticket_lab.line_map map JOIN public.finance_budget_lines l ON l.id=map.budget_line_id AND l.museum_id=map.museum_id WHERE map.museum_id=m AND map.category=e.category AND l.record_type='income' FOR SHARE OF map,l;
   IF NOT FOUND THEN RAISE EXCEPTION 'BUDGET_MAPPING_REQUIRED'; END IF;
   move:=public.post_finance_movement(line,e.occurred_on,e.amount_cents::numeric/100,'Ticket settlement '||b.id::text||' / '||e.event_id,e.finance_key);
   IF move->>'museum_id' IS DISTINCT FROM m::text OR move->>'idempotency_key' IS DISTINCT FROM e.finance_key::text OR move->>'voided_at' IS NOT NULL THEN RAISE EXCEPTION 'FINANCE_RECEIPT_INVALID'; END IF;
