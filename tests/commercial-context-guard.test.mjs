@@ -13,3 +13,15 @@ test('missing or duplicate plans, modules, price or capacity changes reject whol
 test('AI strips private and unknown fields and requires explicit commercial disclosure',()=>{const r=guard.normalizeAi({...ai(),commercial_disclosed:false,invoices:[{secret:'no'}],stripe_customer_id:'no',museum_id:'other'});assert.equal(r.museum_plan_code,null);assert.equal(r.museum_status,null);assert(!Object.hasOwn(r,'invoices'));assert(!Object.hasOwn(r,'stripe_customer_id'));assert(!Object.hasOwn(r,'museum_id'));assert.equal(guard.normalizeAi({...ai(),museum_plan_code:'bad'}).commercial_disclosed,false);assert.equal(guard.normalizeAi({...ai(),read_only:false}),null);});
 test('currency is checked from the authoritative response; no new charges or access grants',()=>{assert(!guard.accountMatches({...account(),catalog:account().catalog.map(p=>({...p,currency:'EUR'}))}));assert.equal(guard.normalizeAi({...ai(),currency:'EUR'}).catalog_version,null);assert.equal(guard.normalizeAi(ai()).read_only,true);});
 test('both AI entrypoints use the same generated commercial guard',()=>{for(const p of ['supabase/functions/instituva-ai-v2/index.ts','supabase/functions/instituva-ai-assistant/index.ts']){const s=read(p);assert.match(s,/commercial-context-guard\.mjs/);assert.match(s,/instituvaCommercialContext\.normalizeAi\(/);}assert.match(read('suscripciones.html'),/commercial-context-guard\.js/);});
+
+test('exact candidate is accepted only for server-attested binding; no private AI fields',()=>{
+ const m=JSON.parse(read('docs/architecture/commercial-catalog-candidate.json'));
+ const catalog=m.plans.map(p=>({code:p.code,monthly_amount_cents:p.monthlyCents,employee_limit:p.employeeLimit,modules:p.moduleCodes,currency:'USD'}));
+ const raw={catalog_version:m.version,catalog};
+ assert(!guard.accountMatches(raw));assert(guard.accountMatches({...raw,catalog_binding_verified:true}));
+ assert(!guard.accountMatches({...raw,catalog_binding_verified:true,catalog:catalog.map(p=>p.code==='esencial'?{...p,modules:['dashboard']}:p)}));
+ const projected={...ai(),catalog_version:m.version,catalog_binding_verified:true,plans:catalog.map(({currency,...p})=>p),commercial_disclosed:false,private:'not forwarded'};
+ const normalized=guard.normalizeAi(projected);assert.equal(normalized.catalog_version,m.version);assert.deepEqual(normalized.plans,projected.plans);assert.equal(normalized.museum_plan_code,null);assert(!Object.hasOwn(normalized,'private'));
+ assert.equal(guard.normalizeAi({...projected,catalog_binding_verified:false}).catalog_version,null);
+ assert.equal(guard.moduleLabel(m.version,'digital_clock','es'),'Ponche Digital');
+});
