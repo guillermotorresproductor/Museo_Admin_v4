@@ -6,6 +6,8 @@ on:
       - 'supabase/migrations/20261211000[234]*.sql'
       - 'scripts/202612110001_account_instituva_enforcement_rollback.sql'
       - 'scripts/test-account-capacity-index.mjs'
+      - 'scripts/test-account-incremental.mjs'
+      - 'scripts/20261211000[234]*_rollback.sql'
       - 'supabase/tests/account-instituva-phase.test.mjs'
       - 'tests/account-language.test.mjs'
       - 'tests/subscription-account.test.mjs'
@@ -16,7 +18,7 @@ permissions:
 jobs:
   synthetic:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 10
     services:
       postgres:
         image: postgres:17.6
@@ -44,3 +46,12 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/test-account-capacity-index.mjs | docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d account_synthetic
+
+      - name: Validate four incremental migrations and atomic reversal
+        shell: bash
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          docker exec "$PG_CONTAINER" createdb -U postgres account_incremental_synthetic
+          node scripts/test-account-incremental.mjs | docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d account_incremental_synthetic
