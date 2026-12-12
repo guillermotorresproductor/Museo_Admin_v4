@@ -121,3 +121,15 @@ export const collectiveKnowledge = {
     }
   ]
 };
+
+export async function verifyCollectiveRelease(metadata) {
+ if(!metadata||metadata.version!==collectiveKnowledge.version||typeof metadata.sha256!=='string'||! /^[0-9a-f]{64}$/.test(metadata.sha256))return false;
+ const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(collectiveKnowledge)));
+ return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('')===metadata.sha256;
+}
+export async function readCollectiveSection(section,metadata){
+ if(!Number.isSafeInteger(section)||section<0||section>=collectiveKnowledge.sections.length)throw Error('INVALID_QUERY');
+ if(!await verifyCollectiveRelease(metadata))throw Error('KNOWLEDGE_UNAVAILABLE');
+ const item=collectiveKnowledge.sections[section];
+ return {status:'ok',section,title:item.title,content:item.content,complete:true,source:'instituva:collective:'+section,version:collectiveKnowledge.version,reviewed_state:'approved_collective_projection_not_live_data'};
+}
