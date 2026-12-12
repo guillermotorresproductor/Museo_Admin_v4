@@ -1,51 +1,17 @@
 -- Exact function definitions observed in staging 2026-12-12, metadata only.
 -- LAB ONLY: fixture tables/dependencies required; not a migration or deployable snapshot.
-CREATE OR REPLACE FUNCTION public.archive_institutional_announcement(p_announcement_id uuid)
- RETURNS institutional_announcements
- LANGUAGE plpgsql
- SECURITY DEFINER
+CREATE OR REPLACE FUNCTION public.linked_employee_blocks_announcements()
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
  SET search_path TO ''
 AS $function$
-declare
-  mid uuid := public.current_user_museum_id();
-  before_row public.institutional_announcements;
-  saved public.institutional_announcements;
-begin
-  if auth.uid() is null or mid is null then
-    raise exception 'UNAUTHORIZED' using errcode = '42501';
-  end if;
-  if not public.can_publish_institutional_announcement() then
-    raise exception 'FORBIDDEN' using errcode = '42501';
-  end if;
-
-  select * into before_row
-  from public.institutional_announcements a
-  where a.id = p_announcement_id
-    and a.museum_id = mid
-  for update;
-
-  if before_row.id is null then
-    raise exception 'NOT_FOUND' using errcode = 'P0002';
-  end if;
-
-  -- Content remains immutable; only status may move to archived.
-  update public.institutional_announcements a
-  set status = 'archived',
-      updated_at = now()
-  where a.id = before_row.id
-    and a.museum_id = mid
-  returning * into saved;
-
-  perform public.write_institutional_announcement_audit(
-    mid,
-    saved.id,
-    'archive',
-    jsonb_build_object('status', before_row.status),
-    jsonb_build_object('status', saved.status)
+  -- Fail-closed: any linked employee that is not explicitly active blocks all announcement privileges,
+  -- including Administrador / Ejecutivo / announcements.publish.
+  select public.profile_has_nonactive_linked_employee(
+    auth.uid(),
+    public.current_user_museum_id()
   );
-
-  return saved;
-end;
 $function$;
 
 CREATE OR REPLACE FUNCTION public.can_publish_institutional_announcement()
@@ -96,18 +62,109 @@ AS $function$
     );
 $function$;
 
-CREATE OR REPLACE FUNCTION public.linked_employee_blocks_announcements()
- RETURNS boolean
- LANGUAGE sql
- STABLE SECURITY DEFINER
+CREATE OR REPLACE FUNCTION public.protect_institutional_announcement_mutations()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
  SET search_path TO ''
 AS $function$
-  -- Fail-closed: any linked employee that is not explicitly active blocks all announcement privileges,
-  -- including Administrador / Ejecutivo / announcements.publish.
-  select public.profile_has_nonactive_linked_employee(
-    auth.uid(),
-    public.current_user_museum_id()
+begin
+  if tg_op = 'DELETE' then
+    raise exception 'ANNOUNCEMENT_DELETE_FORBIDDEN' using errcode = '42501';
+  end if;
+  if tg_op = 'UPDATE' then
+    if new.museum_id is distinct from old.museum_id
+      or new.title is distinct from old.title
+      or new.body is distinct from old.body
+      or new.published_by is distinct from old.published_by
+      or new.published_at is distinct from old.published_at
+    then
+      if current_setting('role', true) is distinct from 'service_role'
+         and pg_catalog.session_user not in ('postgres', 'supabase_admin') then
+        if new.status is distinct from old.status
+          and new.title is not distinct from old.title
+          and new.body is not distinct from old.body
+          and new.published_by is not distinct from old.published_by
+          and new.published_at is not distinct from old.published_at
+          and new.museum_id is not distinct from old.museum_id
+        then
+          return new;
+        end if;
+        raise exception 'ANNOUNCEMENT_CONTENT_IMMUTABLE' using errcode = '42501';
+      end if;
+    end if;
+  end if;
+  return new;
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.write_institutional_announcement_audit(p_museum_id uuid, p_announcement_id uuid, p_action text, p_old jsonb, p_new jsonb)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+begin
+  if auth.uid() is null then
+    raise exception 'UNAUTHORIZED' using errcode = '42501';
+  end if;
+  if p_museum_id is null or p_museum_id <> public.current_user_museum_id() then
+    raise exception 'FORBIDDEN' using errcode = '42501';
+  end if;
+  if p_action not in ('publish', 'archive', 'read') then
+    raise exception 'INVALID_AUDIT_ACTION' using errcode = '22000';
+  end if;
+
+  insert into public.audit_logs(museum_id, actor_user_id, action, table_name, record_id, old_value, new_value)
+  values (p_museum_id, auth.uid(), upper(p_action), 'institutional_announcements', p_announcement_id, p_old, p_new);
+end;
+$function$;
+CREATE OR REPLACE FUNCTION public.archive_institutional_announcement(p_announcement_id uuid)
+ RETURNS institutional_announcements
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  mid uuid := public.current_user_museum_id();
+  before_row public.institutional_announcements;
+  saved public.institutional_announcements;
+begin
+  if auth.uid() is null or mid is null then
+    raise exception 'UNAUTHORIZED' using errcode = '42501';
+  end if;
+  if not public.can_publish_institutional_announcement() then
+    raise exception 'FORBIDDEN' using errcode = '42501';
+  end if;
+
+  select * into before_row
+  from public.institutional_announcements a
+  where a.id = p_announcement_id
+    and a.museum_id = mid
+  for update;
+
+  if before_row.id is null then
+    raise exception 'NOT_FOUND' using errcode = 'P0002';
+  end if;
+
+  -- Content remains immutable; only status may move to archived.
+  update public.institutional_announcements a
+  set status = 'archived',
+      updated_at = now()
+  where a.id = before_row.id
+    and a.museum_id = mid
+  returning * into saved;
+
+  perform public.write_institutional_announcement_audit(
+    mid,
+    saved.id,
+    'archive',
+    jsonb_build_object('status', before_row.status),
+    jsonb_build_object('status', saved.status)
   );
+
+  return saved;
+end;
 $function$;
 
 CREATE OR REPLACE FUNCTION public.list_institutional_announcements(p_include_archived boolean DEFAULT false)
@@ -202,42 +259,6 @@ begin
 end;
 $function$;
 
-CREATE OR REPLACE FUNCTION public.protect_institutional_announcement_mutations()
- RETURNS trigger
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $function$
-begin
-  if tg_op = 'DELETE' then
-    raise exception 'ANNOUNCEMENT_DELETE_FORBIDDEN' using errcode = '42501';
-  end if;
-  if tg_op = 'UPDATE' then
-    if new.museum_id is distinct from old.museum_id
-      or new.title is distinct from old.title
-      or new.body is distinct from old.body
-      or new.published_by is distinct from old.published_by
-      or new.published_at is distinct from old.published_at
-    then
-      if current_setting('role', true) is distinct from 'service_role'
-         and pg_catalog.session_user not in ('postgres', 'supabase_admin') then
-        if new.status is distinct from old.status
-          and new.title is not distinct from old.title
-          and new.body is not distinct from old.body
-          and new.published_by is not distinct from old.published_by
-          and new.published_at is not distinct from old.published_at
-          and new.museum_id is not distinct from old.museum_id
-        then
-          return new;
-        end if;
-        raise exception 'ANNOUNCEMENT_CONTENT_IMMUTABLE' using errcode = '42501';
-      end if;
-    end if;
-  end if;
-  return new;
-end;
-$function$;
-
 CREATE OR REPLACE FUNCTION public.publish_institutional_announcement(p_title text, p_body text)
  RETURNS institutional_announcements
  LANGUAGE plpgsql
@@ -315,24 +336,3 @@ begin
 end;
 $function$;
 
-CREATE OR REPLACE FUNCTION public.write_institutional_announcement_audit(p_museum_id uuid, p_announcement_id uuid, p_action text, p_old jsonb, p_new jsonb)
- RETURNS void
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $function$
-begin
-  if auth.uid() is null then
-    raise exception 'UNAUTHORIZED' using errcode = '42501';
-  end if;
-  if p_museum_id is null or p_museum_id <> public.current_user_museum_id() then
-    raise exception 'FORBIDDEN' using errcode = '42501';
-  end if;
-  if p_action not in ('publish', 'archive', 'read') then
-    raise exception 'INVALID_AUDIT_ACTION' using errcode = '22000';
-  end if;
-
-  insert into public.audit_logs(museum_id, actor_user_id, action, table_name, record_id, old_value, new_value)
-  values (p_museum_id, auth.uid(), upper(p_action), 'institutional_announcements', p_announcement_id, p_old, p_new);
-end;
-$function$;
