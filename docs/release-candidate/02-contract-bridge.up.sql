@@ -700,7 +700,7 @@ BEGIN
  IF NOT FOUND THEN RAISE EXCEPTION 'CONTRACT_CATALOG_MISMATCH'; END IF;
  SELECT jsonb_agg(jsonb_build_object('code',p->>'code','display_name',p->>'name','monthly_amount_cents',(p->>'monthlyCents')::integer,'employee_limit',(p->>'employeeLimit')::integer,'currency','USD','modules',p->'moduleCodes') ORDER BY (p->>'monthlyCents')::integer)
  INTO result FROM jsonb_array_elements(payload->'plans') p;
- RETURN jsonb_build_object('catalog_version',b.version,'catalog',result);
+ RETURN jsonb_build_object('catalog_version',b.version,'catalog_binding_verified',true,'catalog',result);
 END $$;
 CREATE FUNCTION instituva_contract_private.account_projection() RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path='' AS $$
 DECLARE old_context jsonb:=instituva_contract_private.legacy_snapshot(); newer jsonb:=instituva_contract_private.contract_catalog();
@@ -710,7 +710,7 @@ DECLARE old_context jsonb:=instituva_contract_private.legacy_ai_context(); newer
 BEGIN
  IF newer IS NULL THEN RETURN old_context; END IF;
  SELECT jsonb_agg(p-'display_name'-'currency' ORDER BY (p->>'monthly_amount_cents')::integer) INTO plans FROM jsonb_array_elements(newer->'catalog') p;
- RETURN old_context||jsonb_build_object('catalog_version',newer->>'catalog_version','plans',plans);
+ RETURN old_context||jsonb_build_object('catalog_version',newer->>'catalog_version','catalog_binding_verified',true,'plans',plans);
 END $$;
 REVOKE ALL ON FUNCTION instituva_contract_private.contract_catalog(),instituva_contract_private.account_projection(),instituva_contract_private.ai_projection() FROM PUBLIC,anon,authenticated;
 
