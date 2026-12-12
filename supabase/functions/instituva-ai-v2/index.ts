@@ -53,11 +53,13 @@ Deno.serve(async(req:Request)=>{
     const {data:access,error}=await client.rpc("instituva_ai_access");
     if(error||!access||access.read_only!==true||access.user_id!==actor.userId||
       access.museum_id!==actor.museumId||access.role!==actor.role||
-      typeof access.scope_fingerprint!=="string"||! /^[0-9a-f]{64}$/.test(access.scope_fingerprint))throw Error("FORBIDDEN");
+      typeof access.scope_fingerprint!=="string"||! /^[0-9a-f]{64}$/.test(access.scope_fingerprint)||
+      typeof access.contract_bound!=="boolean"||!["pilot","collective"].includes(access.knowledge_scope)||
+      (access.knowledge_scope==="pilot"&&access.contract_bound!==false))throw Error("FORBIDDEN");
     return access;
   };
   const initialAccess=await assertLiveAccess();
-  const knowledgeScope=initialAccess.knowledge_scope==='pilot'&&initialAccess.contract_bound===false?'pilot':'collective';
+  const knowledgeScope=initialAccess.knowledge_scope;
   const loadCollective=async()=>{
     const {data:release,error}=await client.rpc('instituva_collective_release');
     if(error||!await verifyCollectiveRelease(release))throw Error('NOT_ENABLED');
@@ -87,13 +89,18 @@ Deno.serve(async(req:Request)=>{
     hints.push("Inicio de semana: "+data.start_day);
   if(typeof data.year==="number"&&Number.isInteger(data.year)&&data.year>=2020&&data.year<=2100)
     hints.push("Año indicado: "+data.year);
-  const localParts=new Intl.DateTimeFormat("en-US",{timeZone:"America/Puerto_Rico",
-    year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
-  const find=(key:string)=>localParts.find(v=>v.type===key)?.value||"";
-  const localDate=find("year")+"-"+find("month")+"-"+find("day");
+  // Preserve the historical pilot convention only for the explicit pilot. Until
+  // an authoritative institutional timezone exists, do not guess local dates.
+  let temporalContext="Zona horaria institucional no verificada; no infieras fechas locales relativas ni conviertas horas. Usa fechas explícitas o informa la limitación.";
+  if(knowledgeScope==="pilot"){
+    const localParts=new Intl.DateTimeFormat("en-US",{timeZone:"America/Puerto_Rico",
+      year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
+    const find=(key:string)=>localParts.find(v=>v.type===key)?.value||"";
+    const localDate=find("year")+"-"+find("month")+"-"+find("day");
+    temporalContext="hoy es "+localDate+" en Puerto Rico. Respeta el calendario lunes-domingo y la zona America/Puerto_Rico.";
+  }
   const prompt=String(data.question||"")+
-    "\nContexto temporal: hoy es "+localDate+" en Puerto Rico. "+
-    "Respeta el calendario lunes-domingo y la zona America/Puerto_Rico."+
+    "\nContexto temporal: "+temporalContext+
     (hints.length?"\nDatos suministrados en el formulario: "+hints.join("; "):"");
   const apiKey=Deno.env.get("OPENAI_API_KEY")||"";
   const secret=Deno.env.get("INSTITUVA_AI_MEMORY_SECRET")||apiKey;
@@ -112,7 +119,7 @@ Deno.serve(async(req:Request)=>{
    commercial:commercial&&commercial.read_only===true?commercial:null
   });
   const finalAccess=await assertLiveAccess(); // Discard results when the authorization scope changes mid-turn.
-  if(finalAccess.scope_fingerprint!==initialAccess.scope_fingerprint)throw Error("FORBIDDEN");
+  if(finalAccess.scope_fingerprint!==initialAccess.scope_fingerprint||finalAccess.knowledge_scope!==knowledgeScope||finalAccess.contract_bound!==initialAccess.contract_bound)throw Error("FORBIDDEN");
   if(collectiveRelease&&(await loadCollective()).sha256!==collectiveRelease.sha256)throw Error('FORBIDDEN');
   // Legacy chatbox staging contract: the already-published UI requires these fields.
   // This adapter changes no records or UI and never claims an operational action.

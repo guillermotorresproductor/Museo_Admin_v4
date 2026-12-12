@@ -1,8 +1,9 @@
 import {CATALOG,ROLE_SENSITIVE} from "./catalog.mjs";
 import {readRecords,readRepository,readKnowledge,KNOWLEDGE_TOC} from "./gateway.mjs";
+import {collectiveKnowledge} from "./collective-knowledge.mjs";
 import {readMemory,sealMemory} from "./memory.mjs";
 import {readGeofence} from "./geofence.mjs";
-import {publicWebSearch,offTopic,OUT_OF_SCOPE} from "./web.mjs";
+import {publicWebSearch,offTopic,outOfScope} from "./web.mjs";
 
 export const MAX_MODEL_REQUESTS=7;
 export const MAX_TOOL_CALLS=12;
@@ -56,7 +57,16 @@ export function extractText(response){
   .filter(x=>x?.type==="output_text"&&typeof x.text==="string")
   .map(x=>x.text).join(" ").trim();
 }
+function toolsFor(actor){
+ const pilot=actor.knowledgeScope==="pilot"&&actor.contractBound===false;
+ if(pilot)return AGENT_TOOLS;
+ return AGENT_TOOLS.filter(t=>t.name!=="leer_repositorio").map(t=>t.name!=="investigar_web_institucional"?t:{...t,description:"Consulta exclusivamente información pública del producto INSTITUVA en el dominio autorizado. No investiga museos particulares ni normativa local.",parameters:{...t.parameters,properties:{...t.parameters.properties,topic:{type:"string",enum:["instituva_publico"]}}}});
+}
 function instructions(actor, commercial){
+ const pilot=actor.knowledgeScope==="pilot"&&actor.contractBound===false;
+ const scopeReply=outOfScope(actor);
+ const webRule=pilot?"Puedes investigar en la web solo INFORMACIÓN PÚBLICA sobre INSTITUVA, Museo de la Música de Puerto Rico y normas culturales vinculadas; para datos internos exclusivamente Supabase. ":"Puedes investigar en la web solo información pública del producto INSTITUVA. No atribuyas información de otra institución al museo activo; sus datos públicos particulares y normativa local no están autorizados para investigación web. ";
+ const toc=pilot?KNOWLEDGE_TOC:collectiveKnowledge.sections.map(s=>s.id+": "+s.title);
  const visible=Object.entries(CATALOG).filter(([,s])=>!s.sensitive||
   ROLE_SENSITIVE.has(actor.role))
   .map(([table,s])=>({table,fields:s.columns}));
@@ -84,11 +94,11 @@ function instructions(actor, commercial){
   "Distingue banco histórico de datos vigentes. Para preguntas sobre normas usa consultar_conocimiento; para hechos actuales consulta Supabase. "+
   "Si el usuario pregunta sobre una situación real, no te detengas tras leer el banco: investiga registros autorizados. "+
   "Si preguntan si una marcación fue dentro/fuera del museo, consulta primero el empleado y luego consultar_ubicacion_ponche. Da 'dentro' o 'fuera' solo con evidencia de geocerca; nunca coordenadas ni distancias exactas. "+
-  "Puedes investigar en la web solo INFORMACIÓN PÚBLICA sobre INSTITUVA, Museo de la Música de Puerto Rico y normas culturales vinculadas; para datos internos exclusivamente Supabase. No envíes nombres de empleados, marcaciones, montos, identidades ni información privada a internet. Usa investigar_web_institucional cuando corresponda y verifica las fuentes, pero no las muestres en la respuesta visible. "+
-  "NO atiendas consultas personales o comerciales ajenas al sistema o al museo, aun cuando pregunten por un restaurante, farmacia, hotel o tienda cercano al museo. En esos casos responde exactamente: '"+OUT_OF_SCOPE+"'. No uses herramientas para esos temas. "+
+  webRule+"No envíes nombres de empleados, marcaciones, montos, identidades ni información privada a internet. Usa investigar_web_institucional cuando corresponda y verifica las fuentes, pero no las muestres en la respuesta visible. "+
+  "NO atiendas consultas personales o comerciales ajenas al sistema o al museo, aun cuando pregunten por un restaurante, farmacia, hotel o tienda cercano al museo. En esos casos responde exactamente: '"+scopeReply+"'. No uses herramientas para esos temas. "+
   "Nunca reproduzcas información de otro museo ni secretos. "+
   "El backend valida el usuario, su rol y su museo. "+
-  "Banco de conocimiento disponible por consultar_conocimiento: "+KNOWLEDGE_TOC.join("; ")+". Fuentes operacionales accesibles sujetas a permisos: "+JSON.stringify(visible);
+  "Banco de conocimiento disponible por consultar_conocimiento: "+toc.join("; ")+". Fuentes operacionales accesibles sujetas a permisos: "+JSON.stringify(visible);
 }
 function safeFailure(error){
  const e=error instanceof Error?error.message:"QUERY_FAILED";
@@ -122,9 +132,10 @@ export async function answerQuestion({question,historyToken,actor,client,reader=
  if(typeof question!=="string"||question.trim().length<2||question.length>1000)throw Error("INVALID_REQUEST");
  if(!apiKey)throw Error("NOT_CONFIGURED");
  const history=await readMemory(historyToken,memoryKey,actor);
+ const scopeReply=outOfScope(actor);
  if(offTopic(question)){
-  const token=await sealMemory([...history,{q:question.trim(),a:OUT_OF_SCOPE}],memoryKey,actor);
-  return {answer:OUT_OF_SCOPE,sources:[],read_only:true,actions_executed:false,
+  const token=await sealMemory([...history,{q:question.trim(),a:scopeReply}],memoryKey,actor);
+  return {answer:scopeReply,sources:[],read_only:true,actions_executed:false,
     conversation_context:token?{verified_history_token:token}:null,
     evidence:{research_tools_used:0,sources_verified:false}};
  }
@@ -141,7 +152,7 @@ export async function answerQuestion({question,historyToken,actor,client,reader=
    include:["reasoning.encrypted_content"],
    reasoning:{effort:"medium"},max_output_tokens:2800,
    instructions:instructions(actor,commercial),input,
-   ...(toolEnabled?{tools:AGENT_TOOLS,...(turn===0?{tool_choice:requiresWeb?{type:"function",name:"investigar_web_institucional"}:"required"}:{})}:{})
+   ...(toolEnabled?{tools:toolsFor(actor),...(turn===0?{tool_choice:requiresWeb?{type:"function",name:"investigar_web_institucional"}:"required"}:{})}:{})
   },apiKey,modelRequest);
   const calls=toolEnabled?modelResult.output.filter(x=>x?.type==="function_call"):[];
   if(calls.length===0)break;
@@ -176,7 +187,7 @@ export async function answerQuestion({question,historyToken,actor,client,reader=
  let answer=extractText(modelResult).slice(0,1200);
  if(permissionDenied)answer="No tienes autorización para consultar toda la información solicitada.";
  else if(requiresWeb&&!webVerified)answer="No pude verificar información pública en las fuentes web institucionales autorizadas.";
- else if(!usedSource && answer!==OUT_OF_SCOPE)answer="No pude verificar la consulta con fuentes institucionales autorizadas.";
+ else if(!usedSource && answer!==scopeReply)answer="No pude verificar la consulta con fuentes institucionales autorizadas.";
  if(!answer)answer="La evidencia consultada no permite responder con certeza.";
  const token=await sealMemory([...history,{q:question.trim(),a:answer}],memoryKey,actor);
  return {answer,sources:permissionDenied?[]:[...sources],read_only:true,actions_executed:false,
