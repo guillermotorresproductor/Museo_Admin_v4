@@ -27,8 +27,8 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION ai_rollout_private.access_context() FROM PUBLIC,anon,authenticated;
 -- Every contracted resource is mapped to commercial rights as well as existing RBAC.
-CREATE FUNCTION ai_rollout_private.assert_resource(p_table text,p_museum uuid) RETURNS void LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
-DECLARE ctx jsonb:=ai_rollout_private.access_context(); codes text[];
+CREATE FUNCTION ai_rollout_private.assert_resource(p_table text,p_museum uuid,p_filters jsonb DEFAULT '[]'::jsonb) RETURNS void LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
+DECLARE ctx jsonb:=ai_rollout_private.access_context(); codes text[]; scoped_value text; filter_count integer;
 BEGIN
  IF ctx->>'museum_id' IS DISTINCT FROM p_museum::text THEN RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE='42501'; END IF;
  IF ctx->>'mode'='support' OR (ctx->>'mode'='pilot' AND NOT EXISTS(SELECT 1 FROM catalog_lab.contract_release WHERE museum_id=p_museum)) THEN RETURN; END IF;
@@ -43,12 +43,29 @@ BEGIN
  WHEN p_table IN ('usher_shifts','usher_shift_audit') THEN ARRAY['ushers']
  WHEN p_table='institutional_announcements' THEN ARRAY['announcements']
  WHEN p_table='employee_notifications' THEN ARRAY['notifications']
- WHEN p_table='app_records' THEN ARRAY['forms']
+ WHEN p_table='app_records' THEN NULL
  ELSE NULL END;
+ -- Mixed-resource reads require an exact server-validated partition filter.
+ IF p_table IN ('calendar_events','app_records') THEN
+   IF jsonb_typeof(p_filters) IS DISTINCT FROM 'array' THEN RAISE EXCEPTION 'FORBIDDEN' USING errcode='42501'; END IF;
+   SELECT count(*),min(v->>'value') INTO filter_count,scoped_value FROM jsonb_array_elements(p_filters) v
+    WHERE v->>'column'=CASE WHEN p_table='calendar_events' THEN 'calendar_type' ELSE 'module' END AND v->>'operator'='eq';
+   IF filter_count<>1 THEN RAISE EXCEPTION 'FORBIDDEN' USING errcode='42501'; END IF;
+   codes:=CASE WHEN p_table='calendar_events' THEN CASE scoped_value WHEN 'general' THEN ARRAY['events'] WHEN 'ujieres' THEN ARRAY['ushers'] WHEN 'mantenimiento' THEN ARRAY['maintenance'] ELSE NULL END
+    ELSE CASE scoped_value WHEN 'calendario_general' THEN ARRAY['events'] WHEN 'calendario_ujieres' THEN ARRAY['ushers'] WHEN 'calendario_obras' THEN ARRAY['maintenance'] WHEN 'renta_espacios' THEN ARRAY['rentals'] WHEN 'recibos_prestamo' THEN ARRAY['collections'] WHEN 'notificaciones' THEN ARRAY['notifications'] ELSE NULL END END;
+ END IF;
  IF codes IS NULL OR EXISTS(SELECT 1 FROM unnest(codes) code WHERE public.subscription_module_decision(p_museum,code) IS NOT NULL) THEN RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE='42501'; END IF;
 END $$;
-REVOKE ALL ON FUNCTION ai_rollout_private.assert_resource(text,uuid) FROM PUBLIC,anon,authenticated;
-CREATE FUNCTION public.instituva_ai_access() RETURNS jsonb LANGUAGE sql SECURITY DEFINER STABLE SET search_path='' AS $$ SELECT ai_rollout_private.access_context() $$;
+REVOKE ALL ON FUNCTION ai_rollout_private.assert_resource(text,uuid,jsonb) FROM PUBLIC,anon,authenticated;
+-- Digest the current effective authorization, not private records. Binds ephemeral history and final response.
+CREATE FUNCTION public.instituva_ai_access() RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER STABLE SET search_path='' AS $$
+DECLARE ctx jsonb:=ai_rollout_private.access_context(); m uuid:=(ctx->>'museum_id')::uuid; perms jsonb; rights jsonb;
+BEGIN
+ SELECT coalesce(jsonb_agg(jsonb_build_array(table_name,coalesce(public.has_permission(permission_code),false),CASE WHEN module_code IS NULL THEN true ELSE coalesce(public.module_profile_allows(module_code),false) END) ORDER BY table_name),'[]'::jsonb) INTO perms FROM instituva_ai_internal.resources;
+ SELECT jsonb_agg(jsonb_build_array(code,public.subscription_module_decision(m,code) IS NULL) ORDER BY code) INTO rights
+ FROM unnest(ARRAY['dashboard','employee_space','digital_clock','collections','finance','human_resources','inventory','events','forms','instituva_ai','rentals','memberships','ticket_reconciliation','notifications','ushers','maintenance','announcements']) code;
+ RETURN ctx||jsonb_build_object('scope_fingerprint',encode(extensions.digest(convert_to(jsonb_build_array(ctx,auth.jwt()->>'session_id',perms,rights,coalesce(public.has_permission('attendance.history.read'),false),coalesce(public.module_profile_allows('administration'),false))::text,'UTF8'),'sha256'),'hex'));
+END $$;
 REVOKE ALL ON FUNCTION public.instituva_ai_access() FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.instituva_ai_access() TO authenticated;
 -- Attach the same gate to the actual SQL reader, without changing its allowlist or query construction.
@@ -57,10 +74,24 @@ DECLARE s text; marker text:='  SELECT * INTO v_resource FROM instituva_ai_inter
 BEGIN
  s:=pg_get_functiondef('public.instituva_ai_read(jsonb)'::regprocedure);
  IF position(marker IN s)=0 THEN RAISE EXCEPTION 'READER_SOURCE_DRIFT'; END IF;
- EXECUTE replace(s,marker,'  PERFORM ai_rollout_private.assert_resource(v_table,v_museum);'||chr(10)||marker);
+ EXECUTE replace(s,marker,'  PERFORM ai_rollout_private.assert_resource(v_table,v_museum,v_filters);'||chr(10)||marker);
 END $reader$;
 REVOKE ALL ON FUNCTION public.instituva_ai_read(jsonb) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.instituva_ai_read(jsonb) TO authenticated;
 GRANT USAGE ON SCHEMA ai_rollout_private TO instituva_ai_reader;
-GRANT EXECUTE ON FUNCTION ai_rollout_private.assert_resource(text,uuid) TO instituva_ai_reader;
+GRANT EXECUTE ON FUNCTION ai_rollout_private.assert_resource(text,uuid,jsonb) TO instituva_ai_reader;
 ALTER FUNCTION public.instituva_ai_read(jsonb) OWNER TO instituva_ai_reader;
+
+-- Geofence is a second direct RPC; enforce the same authority before any location verdict.
+DO $geo$
+DECLARE s text; marker text:=' IF NOT EXISTS (';
+BEGIN
+ s:=pg_get_functiondef('public.instituva_ai_geofence(uuid,timestamptz,timestamptz)'::regprocedure);
+ IF position(marker IN s)=0 THEN RAISE EXCEPTION 'GEOFENCE_SOURCE_DRIFT'; END IF;
+ EXECUTE replace(s,marker,' PERFORM ai_rollout_private.assert_resource(''attendance_attempts'',v_museum,''[]''::jsonb);'||chr(10)||marker);
+END $geo$;
+REVOKE ALL ON FUNCTION public.instituva_ai_geofence(uuid,timestamptz,timestamptz) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.instituva_ai_geofence(uuid,timestamptz,timestamptz) TO authenticated;
+ALTER FUNCTION public.instituva_ai_geofence(uuid,timestamptz,timestamptz) OWNER TO instituva_ai_reader;
+REVOKE CREATE ON SCHEMA public FROM instituva_ai_reader;
+REVOKE instituva_ai_reader FROM postgres;
