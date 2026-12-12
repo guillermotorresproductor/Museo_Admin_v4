@@ -1,8 +1,8 @@
-name: Reversible release foundation acceptance
+name: Reversible release bridge acceptance
 on:
   push:
     branches: ['reconcile/release-preparation']
-    paths: ['docs/release-candidate/**','scripts/lab/release-foundation.integration.mjs','tests/collective-release.test.mjs','supabase/functions/instituva-ai-v2/collective-knowledge.mjs','.github/workflows/release-foundation-ci.yml']
+    paths: ['docs/release-candidate/**','scripts/lab/release-foundation.integration.mjs','scripts/lab/release-bridge.integration.mjs','tests/collective-release.test.mjs','supabase/functions/instituva-ai-v2/collective-knowledge.mjs','.github/workflows/release-foundation-ci.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -75,8 +75,8 @@ jobs:
           supabase status --help
           supabase start > "$RUNNER_TEMP/central-start.log" 2>&1 || { echo 'Local stack failed to start'; tail -n 15 "$RUNNER_TEMP/central-start.log" | sed -E 's/[A-Za-z0-9_.-]{40,}/[REDACTED]/g'; exit 1; }
           supabase status --output json > "$RUNNER_TEMP/central-status.json"
-      - name: Test reversible inactive foundation with actual local Auth
-        run: node scripts/lab/release-foundation.integration.mjs "$RUNNER_TEMP/central-status.json"
+      - name: Test reversible bridge with actual local Auth
+        run: node scripts/lab/release-bridge.integration.mjs "$RUNNER_TEMP/central-status.json"
       - name: Stop disposable stack
         if: always()
         shell: bash
