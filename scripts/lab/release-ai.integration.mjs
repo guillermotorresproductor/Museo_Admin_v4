@@ -50,7 +50,10 @@ const pilot=ok(await rpc('instituva_ai_access',a.token));assert.equal(pilot.know
 forbidden(await readAI(b.token));forbidden(await rpc('instituva_ai_access',b.token));assert.equal(ok(await readAI(a.token)).rows[0].museum_id,A);pass('explicit pilot preserved; second institution cannot use original reader without contract');
 const version=JSON.parse(read('docs/architecture/commercial-catalog-candidate.json')).version;
 sql("UPDATE instituva_contract_private.capability_evidence SET verified=true; UPDATE instituva_contract_private.releases SET state='approved'; INSERT INTO instituva_contract_private.contract_release VALUES ("+q(B)+","+q(version)+",'profesional',now());");
-const newMuseum=ok(await rpc('instituva_ai_access',b.token));assert.equal(newMuseum.knowledge_scope,'collective');assert.equal(newMuseum.contract_bound,true);
+const newMuseum=ok(await rpc('instituva_ai_access',b.token));
+const {instituvaCommercialContext:guard}=await import('../../supabase/functions/_shared/commercial-context-guard.mjs');
+const account=ok(await rpc('subscription_snapshot',b.token)),aiContext=ok(await rpc('instituva_ai_account_context',b.token));
+assert.equal(account.catalog_binding_verified,true);assert.equal(aiContext.catalog_binding_verified,true);assert(guard.accountMatches(account));assert.equal(guard.normalizeAi(aiContext).catalog_version,version);assert.equal(newMuseum.knowledge_scope,'collective');assert.equal(newMuseum.contract_bound,true);
 assert.equal(ok(await readAI(b.token)).rows[0].museum_id,B);assert.equal(ok(await rpc('instituva_collective_release',b.token)),null);pass('new contract has own data only; collective remains unavailable pending approval');
 sql("UPDATE instituva_collective_private.releases SET state='approved',approved_by="+q(a.id)+",approved_at=now();"); // Disposable synthetic approval, not a real content approval.
 const release=ok(await rpc('instituva_collective_release',b.token));assert.match(release.sha256,/^[0-9a-f]{64}$/);assert.equal(release.version,'collective-2026-12-12.candidate.1');
