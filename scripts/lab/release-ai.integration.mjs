@@ -32,7 +32,7 @@ sql(read(root+'01-foundation.up.sql'));sql(read(root+'02-contract-bridge.up.sql'
 sql(read('scripts/lab/ai-reader-fixture.sql'));
 sql(`
 -- Metadata-derived support and timezone fixtures; only fictitious identities and settings.
-ALTER TABLE public.profiles ADD COLUMN role text NOT NULL DEFAULT 'employee',ADD COLUMN full_name text NOT NULL DEFAULT 'Synthetic staff';
+ALTER TABLE public.profiles ALTER COLUMN museum_id DROP NOT NULL,ADD COLUMN role text NOT NULL DEFAULT 'employee',ADD COLUMN full_name text NOT NULL DEFAULT 'Synthetic staff';
 ALTER TABLE public.attendance_settings ADD COLUMN timezone text NOT NULL DEFAULT 'UTC';
 INSERT INTO public.attendance_settings(museum_id,timezone) VALUES ('${A}','America/Puerto_Rico'),('${B}','Asia/Tokyo');
 CREATE SCHEMA instituva_support;
