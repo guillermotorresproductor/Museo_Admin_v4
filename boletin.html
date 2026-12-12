@@ -13,10 +13,12 @@
     <div class="main-area">
       <header class="site-header" data-header></header>
       <main class="page-content">
-        <section class="card panel placeholder-panel">
-          <span class="module-icon theme-gold" data-icon="megaphone"></span>
-          <h3>Boletín Board</h3>
-          <p>Espacio reservado para públicaciones, anuncios y comunicaciones internas.</p>
+        <section class="card panel institutional-operations" data-native-operations="announcements" hidden aria-label="Boletines Institucionales">
+          <h2>Boletines Institucionales</h2><p>Consulta, publicación y archivo de comunicaciones internas.</p>
+          <button type="button" class="button secondary" data-operations-open>Consultar</button>
+          <p data-operations-message role="status" aria-live="polite"></p>
+          <div data-operations-workspace aria-busy="false"></div>
+          <button type="button" class="button secondary" data-operations-reload hidden>Actualizar</button>
         </section>
       </main>
       <footer class="site-footer" data-footer></footer>
