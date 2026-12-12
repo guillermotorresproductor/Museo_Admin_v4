@@ -97,6 +97,10 @@ Deno.serve(async (req: Request) => {
     if (profileError) throw Error("FORBIDDEN");
     const museumId=assertActiveMuseumProfile(profile,user.id);
     if (!allowedMuseum(museumId)) throw Error("NOT_ENABLED");
+    // Legacy remains pilot-only; contracted museums must use v2's read-only RPC.
+    const {data:legacyAccess,error:legacyAccessError}=await caller.rpc("instituva_ai_access");
+    if(legacyAccessError||legacyAccess?.mode!=="pilot"||legacyAccess?.contract_bound!==false||
+       legacyAccess?.user_id!==user.id||legacyAccess?.museum_id!==museumId||legacyAccess?.read_only!==true)throw Error("NOT_ENABLED");
     const authorizedStaffProfiles=[
       "administrador_general","director_ejecutivo",
       "gerente_administrativo","gerente_museografica"
