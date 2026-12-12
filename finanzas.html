@@ -83,6 +83,13 @@
             <button type="button" class="button secondary" data-finance-retry hidden>Reintentar carga</button>
           </div>
           <section class="card panel finance-panel" data-finance-panel></section>
+          <section class="card panel institutional-operations" data-native-operations="tickets" hidden aria-label="Cuadre de Boletería">
+          <h2>Cuadre de Boletería</h2><p>Revisa las liquidaciones autorizadas antes de su registro en Finanzas.</p>
+          <button type="button" class="button secondary" data-operations-open>Consultar</button>
+          <p data-operations-message role="status" aria-live="polite"></p>
+          <div data-operations-workspace aria-busy="false"></div>
+          <button type="button" class="button secondary" data-operations-reload hidden>Actualizar</button>
+        </section>
 
           <div data-finance-exports hidden>
           <section class="card panel finance-export-panel" data-quickbooks-export>
