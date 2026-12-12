@@ -8874,6 +8874,7 @@ async function initApp() {
   bindHumanResourcesModule();
   bindNotificationsModule();
   bindFinanceModule();
+  if (document.querySelector('[data-native-operations]')) void bindNativeInstitutionalOperations();
   if (typeof bindExternalAccountants === "function") bindExternalAccountants();
   bindExecutiveDirectionModule();
   bindReportsModule();
@@ -8896,4 +8897,35 @@ async function initApp() {
   filterProfileModuleLinks();
 }
 
+// New operations are optional and lazy; missing RPC never blocks the existing app.
+async function bindNativeInstitutionalOperations() {
+  const host = document.querySelector('[data-native-operations]');
+  const mode = host?.dataset.nativeOperations;
+  if (!host || !['announcements','tickets'].includes(mode)) return;
+  const access = () => Boolean(getSupabaseSession()?.access_token) &&
+    (mode === 'tickets' ? isSensitiveModuleUnlocked('finance') && hasPermission('finance.read') :
+      (hasPermission('announcements.read') || hasPermission('announcements.publish')));
+  const actor = () => getSupabaseSession()?.user?.id || '';
+  // Only expose the optional section after an authenticated, server-checked capability probe.
+  // The probe returns no operational records. Do not probe Finance before its reinforced unlock.
+  let attached = false, pending = false;
+  const verify = async () => {
+    if (attached || pending || !access()) return;
+    pending = true;
+    const who=actor();
+    try {
+      const state=await supabasePost('/rest/v1/rpc/instituva_operational_access',{p_module:mode==='tickets'?'ticket_reconciliation':'announcements'});
+      if(!access()||actor()!==who||state?.available!==true||state?.user_id!==who) return;
+      const {bindNativeOperations}=await import('./services/operational-native.mjs');
+      if(!access()||actor()!==who)return;
+      bindNativeOperations({host,mode,headers:supabaseAuthHeaders,baseUrl:supabaseUrl,getActor:actor,access});
+      attached=true;host.hidden=false;observer?.disconnect();
+    } catch { /* Unavailable module is not an error in the original application. */ }
+    finally {pending=false;}
+  };
+  const finance=document.querySelector('[data-finance-module]');
+  const observer=mode==='tickets'&&finance?new MutationObserver(()=>{if(!finance.hidden)void verify();}):null;
+  observer?.observe(finance,{attributes:true,attributeFilter:['hidden']});
+  void verify();
+}
 document.addEventListener("DOMContentLoaded", initApp);
