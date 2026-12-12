@@ -22,6 +22,18 @@ DO $$ BEGIN PERFORM ticket_lab.post(current_setting('test.ticket_batch')::uuid);
 SET LOCAL test.uid='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 DO $$ BEGIN PERFORM ticket_lab.approve(current_setting('test.ticket_batch')::uuid,'bank-fixture-1',1500,true); RAISE EXCEPTION 'unexpected'; EXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'PASS: T14 other tenant cannot approve'; END $$;
 RESET ROLE;
+-- Revocation tests prior to a pending post.
+UPDATE ticket_lab.accounts SET enabled=false WHERE provider='fixture' AND provider_account='acct-a';
+SET LOCAL ROLE authenticated;
+SET LOCAL test.uid='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+DO $$ BEGIN PERFORM ticket_lab.post(current_setting('test.ticket_batch')::uuid); RAISE EXCEPTION 'unexpected'; EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'PROVIDER_NOT_AUTHORIZED' THEN RAISE; END IF; RAISE NOTICE 'PASS: T22 disabled provider blocks pending post'; END $$;
+RESET ROLE;
+UPDATE ticket_lab.accounts SET enabled=true WHERE provider='fixture' AND provider_account='acct-a';
+UPDATE ticket_lab.finance_grants SET can_review=false WHERE user_id='cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+SET LOCAL ROLE authenticated;
+DO $$ BEGIN PERFORM ticket_lab.post(current_setting('test.ticket_batch')::uuid); RAISE EXCEPTION 'unexpected'; EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'REVIEW_AUTHORITY_REVOKED' THEN RAISE; END IF; RAISE NOTICE 'PASS: T23 revoked reviewer blocks pending post'; END $$;
+RESET ROLE;
+UPDATE ticket_lab.finance_grants SET can_review=true WHERE user_id='cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 -- A failed second movement must roll back the first one and the audit in the same transaction.
 DELETE FROM ticket_lab.line_map WHERE museum_id='11111111-1111-4111-8111-111111111111' AND category='child';
 SET LOCAL ROLE authenticated;
