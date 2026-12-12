@@ -22,7 +22,8 @@ jobs:
           node-version: '22'
       - name: Verify collective isolation and native module syntax
         run: |
-          node --test tests/collective-release.test.mjs
+          node scripts/build-commercial-context-guard.mjs --check
+          node --test tests/collective-release.test.mjs tests/commercial-context-guard.test.mjs tests/subscription-account.test.mjs
           node --check js/services/operational-native.mjs
           node --check js/services/operational-workspace.mjs
       - name: Check Edge source with pinned Deno
