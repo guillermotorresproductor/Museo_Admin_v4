@@ -1,0 +1,46 @@
+name: Account synthetic capacity validation
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations/202612110001_account_instituva_enforcement.sql'
+      - 'supabase/migrations/20261211000[234]*.sql'
+      - 'scripts/202612110001_account_instituva_enforcement_rollback.sql'
+      - 'scripts/test-account-capacity-index.mjs'
+      - 'supabase/tests/account-instituva-phase.test.mjs'
+      - 'tests/account-language.test.mjs'
+      - 'tests/subscription-account.test.mjs'
+      - '.github/workflows/account-synthetic-capacity.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17.6
+        env:
+          POSTGRES_PASSWORD: synthetic-ci-only
+          POSTGRES_DB: account_synthetic
+        options: >-
+          --health-cmd "pg_isready -U postgres -d account_synthetic"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Account contract tests
+        run: node --test supabase/tests/account-instituva-phase.test.mjs tests/account-language.test.mjs tests/subscription-account.test.mjs
+      - name: Execute actual index DDL on 200000 synthetic employees
+        shell: bash
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          node scripts/test-account-capacity-index.mjs | docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d account_synthetic
