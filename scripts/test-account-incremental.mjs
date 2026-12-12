@@ -22,6 +22,7 @@ create role anon nologin;
 create role authenticated nologin;
 create role service_role nologin;
 create schema auth;
+grant usage on schema auth to authenticated;
 create schema extensions;
 create extension pgcrypto with schema extensions;
 create schema supabase_migrations;
@@ -82,6 +83,28 @@ do $$ declare snap jsonb; invoice uuid; begin
   perform set_config('test.configure','yes',true);
   begin perform public.subscription_invoice_original(invoice); raise exception 'UNEXPECTED_SUCCESS'; exception when others then if sqlerrm<>'SUBSCRIPTION_INVOICE_NOT_FOUND' then raise; end if; end;
 end $$;
+-- Exercise PostgreSQL RLS under the actual database role, not the table owner.
+-- Identity and permissions remain synthetic; no real employee credentials.
+set local role authenticated;
+set local test.uid='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+set local test.configure='no';
+do $$ begin
+  if current_user <> 'authenticated' then raise exception 'RLS_ROLE_NOT_ACTIVE'; end if;
+  if (select count(*) from public.museum_subscriptions)<>0 or (select count(*) from public.subscription_invoices)<>0 or (select count(*) from public.subscription_invoice_documents)<>0 or (select count(*) from public.subscription_invoice_events)<>0 then raise exception 'DIRECT_COMMERCIAL_DISCLOSURE'; end if;
+  if (select count(*) from public.subscription_plans)<>3 then raise exception 'PUBLIC_CATALOG_UNAVAILABLE'; end if;
+  if public.subscription_snapshot()->>'status'<>'active' or public.subscription_snapshot()->>'monthly_amount_cents' is not null or jsonb_array_length(public.subscription_snapshot()->'invoices')<>0 then raise exception 'OPERATIONAL_SNAPSHOT_OR_PRIVACY'; end if;
+  if (public.instituva_ai_account_context()->>'commercial_disclosed')::boolean then raise exception 'AI_COMMERCIAL_DISCLOSURE'; end if;
+end $$;
+set local test.configure='yes';
+do $$ begin
+  if (select count(*) from public.museum_subscriptions)<>1 or (select count(*) from public.subscription_invoices)<>1 or (select count(*) from public.subscription_invoice_documents)<>1 or (select count(*) from public.subscription_invoice_events)<>1 then raise exception 'AUTHORIZED_OWN_MUSEUM_ACCESS'; end if;
+  if exists(select 1 from public.museum_subscriptions where museum_id='22222222-2222-4222-8222-222222222222') then raise exception 'CROSS_MUSEUM_SUBSCRIPTION'; end if;
+end $$;
+set local test.uid='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+do $$ begin
+  if (select count(*) from public.museum_subscriptions)<>1 or exists(select 1 from public.museum_subscriptions where museum_id='11111111-1111-4111-8111-111111111111') or (select count(*) from public.subscription_invoices)<>0 or (select count(*) from public.subscription_invoice_documents)<>0 or (select count(*) from public.subscription_invoice_events)<>0 then raise exception 'CROSS_MUSEUM_BILLING'; end if;
+end $$;
+reset role;
 rollback;
 `;
 const verify = `
@@ -93,6 +116,6 @@ do $$ begin
      or exists(select 1 from information_schema.columns where table_schema='public' and table_name='profiles' and column_name='preferred_language')
   then raise exception 'INCREMENTAL_ROLLBACK_FAILED'; end if;
 end $$;
-select 'PASS: exact four incremental migrations and reverse order 004/003/002/001; legacy access and 21 employees preserved; invoice and permissions tested with synthetic authorization doubles' as result;
+select 'PASS: exact four incremental migrations and reverse order 004/003/002/001; legacy access and 21 employees preserved; invoice, actual PostgreSQL authenticated-role RLS and permissions tested with synthetic identities' as result;
 `;
 process.stdout.write(['\\set ON_ERROR_STOP on',fixture,read('supabase/migrations/202612080001_museum_subscriptions.sql'),'begin;',baseline.slice(start,end),'commit;','begin;',forward,'commit;',checks,'begin;',reverse,'commit;',verify].join('\n')+'\n');
