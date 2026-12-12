@@ -3,6 +3,9 @@ export const PUBLIC_DOMAINS=Object.freeze([
  "museodelamusicadepr.com","instituva.com","guaynabocity.gov.pr",
  "icp.pr.gov","pr.gov"
 ]);
+const COLLECTIVE_DOMAINS=Object.freeze(["instituva.com"]);
+const isPilot=actor=>actor?.knowledgeScope==="pilot"&&actor?.contractBound===false;
+export function outOfScope(actor){return isPilot(actor)?OUT_OF_SCOPE:"Puedo ayudarte con consultas relacionadas con INSTITUVA y tu institución autorizada, pero no con temas ajenos a ellas.";}
 export const OUT_OF_SCOPE="Puedo ayudarte con consultas relacionadas con INSTITUVA y el Museo de la Música de Puerto Rico, pero no con temas ajenos a ellos.";
 const INSTITUTIONAL=/\b(?:instituva|museo|m[uú]sica|guaynabo|patrimonio|museograf[ií]a|cultur(?:a|al)|colecciones|municipio|reglamento|exhibici[oó]n)\b/i;
 const PRIVATE=/@|https?:|\b(?:empleados?|ponches?|n[oó]mina|salarios?|cuentas? bancarias?|expedientes?|pacientes?|contraseñas?|facturas?|supabase|correos? privados?)\b/i;
@@ -31,29 +34,29 @@ export function safePublicQuery(topic,query){
  const terms=[...new Set((query.match(PUBLIC_TERMS)||[]).map(s=>s.toLocaleLowerCase("es")))].slice(0,5);
  return PUBLIC_TOPICS[topic]+" "+terms.join(" ");
 }
-export function validUrl(url){
+export function validUrl(url,domains=PUBLIC_DOMAINS){
  try{
   const parsed=new URL(url);
   if(parsed.protocol!=="https:"||parsed.username||parsed.password)return false;
-  return PUBLIC_DOMAINS.some(host=>parsed.hostname===host||parsed.hostname.endsWith("."+host));
+  return domains.some(host=>parsed.hostname===host||parsed.hostname.endsWith("."+host));
  }catch{return false;}
 }
 // This URL is a reviewed, public, non-authenticated official municipal page.
 // It is NEVER derived from user text or Supabase records.
 export const OFFICIAL_MUSEUM_PAGE="https://guaynabocity.gov.pr/pronto-museo-musica/";
 const BROAD_MUSEUM_QUERY=/informaci[oó]n p[uú]blica|informaci[oó]n (?:en )?internet|qu[eé] (?:se sabe|hay publicado)|p[aá]gina oficial del museo/i;
-export function extractVerifiedWebSources(payload){
+export function extractVerifiedWebSources(payload,domains=PUBLIC_DOMAINS){
  const calls=Array.isArray(payload?.output)?payload.output.filter(x=>x?.type==="web_search_call"):[];
  const messages=Array.isArray(payload?.output)?payload.output.filter(x=>x?.type==="message"):[];
  const fromCalls=calls.flatMap(call=>Array.isArray(call.action?.sources)?
    call.action.sources.map(x=>x?.url):[]);
  const fromAnnotations=messages.flatMap(msg=>(Array.isArray(msg.content)?msg.content:[])
   .flatMap(part=>Array.isArray(part.annotations)?part.annotations.map(a=>a?.url):[]));
- return [...new Set([...fromCalls,...fromAnnotations].filter(u=>typeof u==="string"&&validUrl(u)))].slice(0,6);
+ return [...new Set([...fromCalls,...fromAnnotations].filter(u=>typeof u==="string"&&validUrl(u,domains)))].slice(0,6);
 }
 export async function publicMuseumFallback(input,actor,request=fetch){
  // Not a general web crawler: no arbitrary URL, user name, email, path or search term.
- if(input?.topic!=="museo_publico"||
+ if(!isPilot(actor)||input?.topic!=="museo_publico"||
     !BROAD_MUSEUM_QUERY.test(String(input.query||""))||
     !actor?.userId||!actor?.museumId)throw Error("WEB_UNAVAILABLE");
  const response=await request(OFFICIAL_MUSEUM_PAGE,{
@@ -77,8 +80,11 @@ export async function publicMuseumFallback(input,actor,request=fetch){
    source:"web:municipio_guaynabo_official"};
 }
 export async function publicWebSearch(input,actor,apiKey,request=fetch){
- const query=safePublicQuery(input.topic,input.query);
  if(!actor?.museumId||!actor?.userId||!apiKey)throw Error("FORBIDDEN");
+ const pilot=isPilot(actor);
+ if(!pilot&&(actor.knowledgeScope!=="collective"||input?.topic!=="instituva_publico"))throw Error("WEB_SCOPE_DENIED");
+ const domains=pilot?PUBLIC_DOMAINS:COLLECTIVE_DOMAINS;
+ const query=safePublicQuery(input.topic,input.query);
  let reason="WEB_UNAVAILABLE";
  try{
   const response=await request("https://api.openai.com/v1/responses",{
@@ -87,17 +93,17 @@ export async function publicWebSearch(input,actor,apiKey,request=fetch){
    body:JSON.stringify({
     model:"gpt-6.2-sol",store:false,reasoning:{effort:"low"},
     max_output_tokens:2000,
-    tools:[{type:"web_search",filters:{allowed_domains:[...PUBLIC_DOMAINS]}}],
+    tools:[{type:"web_search",filters:{allowed_domains:[...domains]}}],
     tool_choice:"required",
     include:["web_search_call.action.sources"],
-    instructions:"Investiga solo información pública relacionada con INSTITUVA y el Museo de la Música de Puerto Rico. Nunca consultes datos privados de empleados, expedientes, cuentas ni registros internos. Utiliza únicamente dominios permitidos. Da una respuesta breve en español, incluye el URL de la fuente consultada y no inventes información.",
+    instructions:(pilot?"Investiga solo información pública relacionada con INSTITUVA y el Museo de la Música de Puerto Rico. ":"Investiga exclusivamente información pública del producto INSTITUVA; no investigues ni atribuyas datos de museos particulares. ")+"Nunca consultes datos privados de empleados, expedientes, cuentas ni registros internos. Utiliza únicamente dominios permitidos. Da una respuesta breve en español, incluye el URL de la fuente consultada y no inventes información.",
     input:"Consulta fuentes públicas oficiales en los dominios autorizados: "+query
    })
   });
   if(response.ok){
    const payload=await response.json();
    if(payload?.status==="completed"&&Array.isArray(payload.output)){
-    const urls=extractVerifiedWebSources(payload);
+    const urls=extractVerifiedWebSources(payload,domains);
     const answer=payload.output.filter(x=>x?.type==="message")
      .flatMap(x=>Array.isArray(x.content)?x.content:[])
      .filter(x=>x?.type==="output_text"&&typeof x.text==="string")
@@ -115,6 +121,7 @@ export async function publicWebSearch(input,actor,apiKey,request=fetch){
  // No prompts, names, user identities, private data or keys in server logs.
  console.warn(JSON.stringify({instituva_ai_web_research:reason}));
  // Only for a broad public-museum question, consult a fixed verified official page.
+ if(!pilot)throw Error("WEB_UNAVAILABLE");
  try{return await publicMuseumFallback(input,actor,request);}
  catch{throw Error("WEB_UNAVAILABLE");}
 }
