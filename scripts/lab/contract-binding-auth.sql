@@ -90,6 +90,29 @@ BEGIN
  RETURN result;
 END $$;
 REVOKE ALL ON FUNCTION catalog_lab.commit_binding(uuid,uuid) FROM PUBLIC,anon,authenticated;
+-- Connect existing subscription guards to the versioned decision without changing callers.
+-- Preserve the legacy implementation verbatim, except its qualified name.
+DO $bridge$
+DECLARE original text; versioned text;
+BEGIN
+ original:=pg_get_functiondef('public.subscription_module_decision(uuid,text)'::regprocedure);
+ IF position('CREATE OR REPLACE FUNCTION public.subscription_module_decision(' IN original)<>1 THEN RAISE EXCEPTION 'UNEXPECTED_ORIGINAL_MODULE_DECISION'; END IF;
+ EXECUTE replace(original,'CREATE OR REPLACE FUNCTION public.subscription_module_decision(','CREATE OR REPLACE FUNCTION catalog_lab.legacy_module_decision(');
+ versioned:=pg_get_functiondef('catalog_lab.module_decision(uuid,text)'::regprocedure);
+ IF position('public.subscription_module_decision(p_museum,p_module)' IN versioned)=0 THEN RAISE EXCEPTION 'UNEXPECTED_VERSIONED_FALLBACK'; END IF;
+ EXECUTE replace(versioned,'public.subscription_module_decision(p_museum,p_module)','catalog_lab.legacy_module_decision(p_museum,p_module)');
+END $bridge$;
+REVOKE ALL ON FUNCTION catalog_lab.legacy_module_decision(uuid,text) FROM PUBLIC,anon,authenticated;
+CREATE OR REPLACE FUNCTION public.subscription_module_decision(p_museum uuid,p_module text)
+RETURNS text LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $
+BEGIN
+ -- Newly offered ticket reconciliation has no grandfathered operational right.
+ IF p_module='ticket_reconciliation' AND NOT EXISTS(SELECT 1 FROM catalog_lab.contract_release WHERE museum_id=p_museum)
+ THEN RETURN 'SUBSCRIPTION_MODULE_BLOCKED'; END IF;
+ RETURN catalog_lab.module_decision(p_museum,p_module);
+END $;
+REVOKE ALL ON FUNCTION public.subscription_module_decision(uuid,text) FROM PUBLIC,anon,authenticated;
+
 -- Public wrappers only for this isolated Auth acceptance stack, no exposure of the private schema.
 CREATE FUNCTION public.lab_commit_binding(p_approval uuid,p_request uuid) RETURNS jsonb LANGUAGE sql SECURITY DEFINER SET search_path='' AS $$ SELECT catalog_lab.commit_binding(p_approval,p_request) $$;
 CREATE FUNCTION public.lab_contract_workspace() RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
@@ -97,8 +120,8 @@ DECLARE actor uuid:=catalog_lab.live_actor(); m uuid:=public.current_user_museum
 BEGIN
  IF m IS NULL THEN RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE='42501'; END IF;
  RETURN jsonb_build_object('account',catalog_lab.account_projection(),'ai',catalog_lab.ai_projection(),
- 'ticket',catalog_lab.module_decision(m,'ticket_reconciliation') IS NULL AND EXISTS(SELECT 1 FROM catalog_lab.contract_release WHERE museum_id=m),
- 'announcements',catalog_lab.module_decision(m,'announcements') IS NULL,
+ 'ticket',public.subscription_module_decision(m,'ticket_reconciliation') IS NULL,
+ 'announcements',public.subscription_module_decision(m,'announcements') IS NULL,
  'ai_entitled',catalog_lab.module_decision(m,'instituva_ai') IS NULL AND EXISTS(SELECT 1 FROM catalog_lab.contract_release WHERE museum_id=m));
 END $$;
 REVOKE ALL ON FUNCTION public.lab_commit_binding(uuid,uuid),public.lab_contract_workspace() FROM PUBLIC,anon,authenticated;
