@@ -55,9 +55,16 @@ do $$ declare snap jsonb; begin
   if snap->>'status'<>'legacy_access' or (snap->>'active_employees')::int<>21 or snap->>'catalog_version'<>'2026-12-11.1' then raise exception 'LEGACY_OR_CATALOG_CHANGED'; end if;
   begin perform public.subscription_change_plan('esencial',null,null,'Synthetic test'); raise exception 'UNEXPECTED_SUCCESS'; exception when others then if sqlerrm<>'LEGACY_PLAN_COMPATIBILITY_REQUIRED' then raise; end if; end;
   if public.subscription_module_decision('11111111-1111-4111-8111-111111111111','rentals') is not null then raise exception 'LEGACY_MODULE_BLOCKED'; end if;
-  if public.language_set_preference('en')<>'en' or public.language_resolve()<>'en' then raise exception 'LANGUAGE_NOT_PERSISTED'; end if;
-  perform public.language_set_preference(null);
-end $$;
+end $;
+-- Separate statements emulate the setter RPC and subsequent independent read RPC.
+do $ declare resolved text; begin
+  resolved:=public.language_set_preference('en');
+  if resolved is distinct from 'en' then raise exception 'LANGUAGE_SETTER_RETURNED_%',resolved; end if;
+end $;
+do $ begin
+  if public.language_resolve() is distinct from 'en' or not public.language_preference_explicit() then raise exception 'LANGUAGE_NOT_PERSISTED'; end if;
+end $;
+select public.language_set_preference(null);
 -- Change and billing only within a rolled-back synthetic transaction.
 begin;
 select public.subscription_change_plan('profesional',null,null,'Synthetic authorized contract');
