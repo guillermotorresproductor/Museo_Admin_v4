@@ -23,7 +23,7 @@ BEGIN
  IF NOT FOUND THEN RAISE EXCEPTION 'NOT_ENABLED' USING ERRCODE='42501'; END IF;
  IF rollout.mode='contract' AND (NOT EXISTS(SELECT 1 FROM catalog_lab.contract_release WHERE museum_id=m) OR public.subscription_module_decision(m,'instituva_ai') IS NOT NULL) THEN RAISE EXCEPTION 'NOT_ENABLED' USING ERRCODE='42501'; END IF;
  IF rollout.mode='pilot' AND EXISTS(SELECT 1 FROM catalog_lab.contract_release WHERE museum_id=m) AND public.subscription_module_decision(m,'instituva_ai') IS NOT NULL THEN RAISE EXCEPTION 'NOT_ENABLED' USING ERRCODE='42501'; END IF;
- RETURN jsonb_build_object('user_id',u,'museum_id',m,'role',r,'mode',rollout.mode,'read_only',true);
+ RETURN jsonb_build_object('user_id',u,'museum_id',m,'role',r,'mode',rollout.mode,'contract_bound',EXISTS(SELECT 1 FROM catalog_lab.contract_release WHERE museum_id=m),'read_only',true);
 END $$;
 REVOKE ALL ON FUNCTION ai_rollout_private.access_context() FROM PUBLIC,anon,authenticated;
 -- Every contracted resource is mapped to commercial rights as well as existing RBAC.
