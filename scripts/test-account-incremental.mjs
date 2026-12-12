@@ -118,4 +118,34 @@ do $$ begin
 end $$;
 select 'PASS: exact four incremental migrations and reverse order 004/003/002/001; legacy access and 21 employees preserved; invoice, actual PostgreSQL authenticated-role RLS and permissions tested with synthetic identities' as result;
 `;
-process.stdout.write(['\\set ON_ERROR_STOP on',fixture,read('supabase/migrations/202612080001_museum_subscriptions.sql'),'begin;',baseline.slice(start,end),'commit;','begin;',forward,'commit;',checks,'begin;',reverse,'commit;',verify].join('\n')+'\n');
+const bootstrap = ['\\set ON_ERROR_STOP on',fixture,read('supabase/migrations/202612080001_museum_subscriptions.sql'),'begin;',baseline.slice(start,end),'commit;','begin;',forward,'commit;'];
+const http = process.argv.includes('--http-after-rollback');
+const httpFixture = `
+-- Run only after the exact rollback verified above. All rows are synthetic.
+do $$ begin
+  if current_database() <> 'account_incremental_synthetic'
+     or to_regclass('public.subscription_invoices') is not null
+     or (select count(*) from public.employees)<>21
+     or (select count(*) from public.museums)<>2
+  then raise exception 'HTTP_FIXTURE_REFUSED'; end if;
+end $$;
+`;
+const httpAuth = `
+-- Test PostgREST with a non-superuser login and signed JWT claims.
+-- Permissions come from synthetic server-side rows, not client-controlled metadata.
+create role account_test_authenticator noinherit login password 'synthetic-http-only';
+grant anon, authenticated to account_test_authenticator;
+create table public.account_test_configure (user_id uuid primary key references public.profiles(id));
+insert into public.account_test_configure values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
+insert into public.profiles(id,museum_id) values ('cccccccc-cccc-4ccc-8ccc-cccccccccccc','11111111-1111-4111-8111-111111111111');
+create or replace function auth.uid() returns uuid language sql stable as $jwt$select nullif(coalesce(nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'sub',current_setting('test.uid',true)),'')::uuid$jwt$;
+create or replace function auth.role() returns text language sql stable as $jwt$select coalesce(nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'role','anon')$jwt$;
+create or replace function public.has_permission(requested_permission text) returns boolean language sql stable security definer set search_path='' as $jwt$select requested_permission='system.configure' and exists(select 1 from public.account_test_configure where user_id=auth.uid())$jwt$;
+set test.uid='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+select public.subscription_change_plan('profesional',null,null,'Synthetic HTTP contract');
+select public.subscription_register_manual_invoice('check',160000,date '2026-11-01',date '2026-12-11','HTTP-SYNTHETIC-001','test.pdf','application/pdf',encode(convert_to('synthetic fixture','UTF8'),'base64'),'Synthetic HTTP invoice');
+reset test.uid;
+select 'PASS: synthetic JWT HTTP fixture ready' as result;
+`;
+const output = http ? [...bootstrap,checks,'begin;',reverse,'commit;',verify,httpFixture,'begin;',forward,'commit;',httpAuth] : [...bootstrap,checks,'begin;',reverse,'commit;',verify];
+process.stdout.write(output.join('\n')+'\n');
