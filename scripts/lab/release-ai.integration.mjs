@@ -29,7 +29,23 @@ sql("CREATE TABLE public.account_test_configure(user_id uuid PRIMARY KEY REFEREN
 
 const root='docs/release-candidate/';
 sql(read(root+'01-foundation.up.sql'));sql(read(root+'02-contract-bridge.up.sql'));
-sql(read('scripts/lab/ai-reader-fixture.sql'));sql(read('scripts/lab/ai-reader-observed.sql'));sql(read('scripts/lab/ai-geofence-observed.sql'));
+sql(read('scripts/lab/ai-reader-fixture.sql'));
+sql(`
+-- Metadata-derived support and timezone fixtures; only fictitious identities and settings.
+ALTER TABLE public.profiles ADD COLUMN role text NOT NULL DEFAULT 'employee',ADD COLUMN full_name text NOT NULL DEFAULT 'Synthetic staff';
+ALTER TABLE public.attendance_settings ADD COLUMN timezone text NOT NULL DEFAULT 'UTC';
+INSERT INTO public.attendance_settings(museum_id,timezone) VALUES ('${A}','America/Puerto_Rico'),('${B}','Asia/Tokyo');
+CREATE SCHEMA instituva_support;
+CREATE TABLE instituva_support.assignments(museum_id uuid NOT NULL REFERENCES public.museums(id),user_id uuid NOT NULL REFERENCES public.profiles(id),assigned_at timestamptz NOT NULL DEFAULT now(),revoked_at timestamptz,PRIMARY KEY(museum_id,user_id));
+REVOKE ALL ON SCHEMA instituva_support FROM PUBLIC,anon,authenticated;
+CREATE FUNCTION instituva_support.has_access(target_museum uuid) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $ SELECT coalesce(auth.jwt()->>'aal'='aal2',false) AND EXISTS(SELECT 1 FROM instituva_support.assignments a WHERE a.user_id=auth.uid() AND a.museum_id=target_museum AND a.revoked_at IS NULL) $;
+CREATE FUNCTION instituva_support.assigned_museum() RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $ SELECT CASE WHEN count(*)=1 THEN (array_agg(a.museum_id))[1] END FROM instituva_support.assignments a JOIN public.profiles p ON p.id=a.user_id WHERE p.role='instituva_support' AND a.user_id=auth.uid() AND instituva_support.has_access(a.museum_id) $;
+CREATE OR REPLACE FUNCTION public.current_support_context() RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $ SELECT jsonb_build_object('id',p.id,'full_name',p.full_name,'role',p.role,'museum_id',m.id,'status','active') FROM public.profiles p JOIN public.museums m ON m.id=instituva_support.assigned_museum() WHERE p.id=auth.uid() AND p.role='instituva_support' $;
+CREATE OR REPLACE FUNCTION public.current_user_museum_id() RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $ SELECT coalesce(instituva_support.assigned_museum(),(SELECT museum_id FROM public.profiles WHERE id=auth.uid())) $;
+CREATE FUNCTION public.attendance_shift_timezone(p_museum uuid) RETURNS text LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=public AS $ DECLARE tz text; BEGIN SELECT nullif(trim(timezone),'') INTO tz FROM public.attendance_settings WHERE museum_id=p_museum; IF tz IS NULL THEN RAISE EXCEPTION 'SHIFT_TIMEZONE_NOT_CONFIGURED' USING errcode='P0001'; END IF; RETURN tz; END $;
+REVOKE ALL ON FUNCTION public.attendance_shift_timezone(uuid) FROM PUBLIC,anon,authenticated;
+`);
+sql(read('scripts/lab/ai-reader-observed.sql'));sql(read('scripts/lab/ai-geofence-observed.sql'));
 sql("REVOKE ALL ON FUNCTION public.instituva_ai_read(jsonb),public.instituva_ai_geofence(uuid,timestamptz,timestamptz) FROM PUBLIC,anon,authenticated; GRANT EXECUTE ON FUNCTION public.instituva_ai_read(jsonb),public.instituva_ai_geofence(uuid,timestamptz,timestamptz) TO authenticated; ALTER FUNCTION public.instituva_ai_read(jsonb) OWNER TO instituva_ai_reader; ALTER FUNCTION public.instituva_ai_geofence(uuid,timestamptz,timestamptz) OWNER TO instituva_ai_reader; REVOKE CREATE ON SCHEMA public FROM instituva_ai_reader;");
 const a=await user('pilot-staff'),b=await user('new-museum-staff');
 sql("INSERT INTO public.profiles(id,museum_id) VALUES ("+q(a.id)+","+q(A)+"),("+q(b.id)+","+q(B)+"); UPDATE public.employees SET profile_id="+q(a.id)+",access_profile='director_ejecutivo' WHERE id=(SELECT id FROM public.employees WHERE museum_id="+q(A)+" ORDER BY id LIMIT 1); INSERT INTO public.employees(museum_id,status,profile_id,access_profile) VALUES ("+q(B)+",'activo',"+q(b.id)+",'director_ejecutivo'); UPDATE public.museum_subscriptions SET plan_code='profesional',status='active',enforcement=true,monthly_amount_cents=160000; NOTIFY pgrst,'reload schema';");
@@ -59,6 +75,31 @@ sql("UPDATE instituva_collective_private.releases SET state='approved',approved_
 const release=ok(await rpc('instituva_collective_release',b.token));assert.match(release.sha256,/^[0-9a-f]{64}$/);assert.equal(release.version,'collective-2026-12-12.candidate.1');
 assert.equal(sql("SELECT pg_get_userbyid(proowner)='instituva_ai_reader' FROM pg_proc WHERE oid='public.instituva_ai_read(jsonb)'::regprocedure"),'t');
 assert.equal(sql("SELECT has_table_privilege('instituva_ai_reader','public.finance_records','INSERT') OR has_table_privilege('instituva_ai_reader','public.finance_records','UPDATE') OR has_table_privilege('instituva_ai_reader','public.finance_records','DELETE')"),'f');pass('approved release digest visible only after live scope, original reader remains read-only');
+
+assert.equal(pilot.institution_timezone,'America/Puerto_Rico');
+assert.equal(newMuseum.institution_timezone,'Asia/Tokyo');
+const fp=newMuseum.scope_fingerprint;
+sql("UPDATE public.attendance_settings SET timezone='Europe/Madrid' WHERE museum_id="+q(B));
+let tzContext=ok(await rpc('instituva_ai_access',b.token));assert.equal(tzContext.institution_timezone,'Europe/Madrid');assert.notEqual(tzContext.scope_fingerprint,fp);
+sql("UPDATE public.attendance_settings SET timezone='Invalid/Zone' WHERE museum_id="+q(B));
+assert.equal(ok(await rpc('instituva_ai_access',b.token)).institution_timezone,null);
+sql("UPDATE public.attendance_settings SET timezone='' WHERE museum_id="+q(B));
+assert.equal(ok(await rpc('instituva_ai_access',b.token)).institution_timezone,null);
+sql("UPDATE public.attendance_settings SET timezone='Asia/Tokyo' WHERE museum_id="+q(B));
+pass('same canonical settings yield distinct institutional timezones; changes invalidate scope; invalid or missing zone not guessed');
+const tech=await user('assigned-support');
+sql("INSERT INTO public.profiles(id,museum_id,role,status) VALUES ("+q(tech.id)+",NULL,'instituva_support','active'); INSERT INTO instituva_support.assignments(museum_id,user_id) VALUES ("+q(B)+","+q(tech.id)+");");
+forbidden(await rpc('instituva_ai_access',tech.token));const mt=await elevate(tech);
+const access=ok(await rpc('instituva_ai_access',mt));assert.equal(access.museum_id,B);assert.equal(access.role,'instituva_support');assert.equal(access.knowledge_scope,'collective');assert.equal(access.institution_timezone,'Asia/Tokyo');
+sql("UPDATE ai_rollout_private.institutions SET enabled=false WHERE museum_id="+q(B));forbidden(await rpc('instituva_ai_access',mt));
+sql("UPDATE ai_rollout_private.institutions SET enabled=true WHERE museum_id="+q(B));
+sql("UPDATE public.profiles SET status='inactive' WHERE id="+q(tech.id));forbidden(await rpc('instituva_ai_access',mt));
+sql("UPDATE public.profiles SET status='active' WHERE id="+q(tech.id));
+sql("INSERT INTO instituva_support.assignments(museum_id,user_id) VALUES ("+q(A)+","+q(tech.id)+");");forbidden(await rpc('instituva_ai_access',mt));
+sql("UPDATE instituva_support.assignments SET revoked_at=now() WHERE user_id="+q(tech.id)+" AND museum_id="+q(A));
+assert.equal(ok(await rpc('instituva_ai_access',mt)).museum_id,B);
+sql("UPDATE instituva_support.assignments SET revoked_at=now() WHERE user_id="+q(tech.id)+" AND museum_id="+q(B));forbidden(await rpc('instituva_ai_access',mt));
+pass('assigned support requires real AAL2, active profile, one institution, enabled AI and nonrevoked assignment');
 sql("UPDATE ai_rollout_private.control SET state='paused';");forbidden(await readAI(a.token));forbidden(await readAI(b.token));forbidden(await rpc('instituva_collective_release',b.token));
 assert.throws(()=>sql("UPDATE ai_rollout_private.control SET state='prepared'"),/ROLLOUT_CANNOT_REOPEN_LEGACY/);
 assert.throws(()=>sql(down),/ROLLBACK_REFUSED_PRESERVE_AI_SECURITY/);pass('pause fails closed and irreversible activation cannot reopen legacy reader or erase rollout history');
