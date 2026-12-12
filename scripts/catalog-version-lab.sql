@@ -107,6 +107,21 @@ BEGIN
  RETURN NEW;
 END $$;
 CREATE TRIGGER matrix_guard BEFORE INSERT OR UPDATE OR DELETE ON catalog_lab.plan_modules FOR EACH ROW EXECUTE FUNCTION catalog_lab.matrix_guard();
+-- Serialize readiness evidence changes with approval on the release row.
+-- Operational capability loss is independent from immutable contractual rights.
+CREATE FUNCTION catalog_lab.evidence_lock()
+RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+DECLARE v text;
+BEGIN
+ IF TG_OP='UPDATE' AND (NEW.version IS DISTINCT FROM OLD.version OR NEW.module_code IS DISTINCT FROM OLD.module_code) THEN RAISE EXCEPTION 'EVIDENCE_IDENTITY_IMMUTABLE'; END IF;
+ v:=CASE WHEN TG_OP='DELETE' THEN OLD.version ELSE NEW.version END;
+ PERFORM 1 FROM catalog_lab.releases WHERE version=v FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'UNKNOWN_RELEASE'; END IF;
+ IF TG_OP='DELETE' THEN RETURN OLD; END IF;
+ RETURN NEW;
+END $$;
+CREATE TRIGGER evidence_lock BEFORE INSERT OR UPDATE OR DELETE ON catalog_lab.capability_evidence FOR EACH ROW EXECUTE FUNCTION catalog_lab.evidence_lock();
+REVOKE ALL ON FUNCTION catalog_lab.evidence_lock() FROM PUBLIC,anon,authenticated;
 REVOKE ALL ON FUNCTION catalog_lab.release_guard(),catalog_lab.matrix_guard() FROM PUBLIC,anon,authenticated;
 
 -- Both projections derive one exact contractual catalogue; no mutation or new grants.
