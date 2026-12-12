@@ -51,9 +51,11 @@ Deno.serve(async(req:Request)=>{
   const assertLiveAccess=async()=>{
     const {data:access,error}=await client.rpc("instituva_ai_access");
     if(error||!access||access.read_only!==true||access.user_id!==actor.userId||
-      access.museum_id!==actor.museumId||access.role!==actor.role)throw Error("FORBIDDEN");
+      access.museum_id!==actor.museumId||access.role!==actor.role||
+      typeof access.scope_fingerprint!=="string"||! /^[0-9a-f]{64}$/.test(access.scope_fingerprint))throw Error("FORBIDDEN");
+    return access;
   };
-  await assertLiveAccess();
+  const initialAccess=await assertLiveAccess();
   // Authenticated RPC executes as the exclusive NOLOGIN read-only SQL role.
   // No service key, database administrator credential, writes or direct table bypass.
   const reader=createRpcReader(client,actor);
@@ -89,19 +91,20 @@ Deno.serve(async(req:Request)=>{
   const secret=Deno.env.get("INSTITUVA_AI_MEMORY_SECRET")||apiKey;
   if(!secret)throw Error("NOT_CONFIGURED");
   const hash=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(
-    "instituva-ai-v2-memory-readonly-20261203|"+secret));
+    "instituva-ai-v2-memory-scope-v2|"+secret+"|"+initialAccess.scope_fingerprint));
   const memoryKey=btoa(String.fromCharCode(...new Uint8Array(hash)))
     .replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
   const {data:commercialRaw,error:commercialError}=await client.rpc("instituva_ai_account_context");
   const commercial=commercialError?null:instituvaCommercialContext.normalizeAi(commercialRaw);
   const answer=await answerQuestion({
    question:prompt,
-   historyToken:typeof token==="string"?token:null,actor,client,reader,
+   historyToken:typeof token==="string"?token:null,actor:{...actor,contractBound:initialAccess.contract_bound===true},client,reader,
    apiKey,
    memoryKey,
    commercial:commercial&&commercial.read_only===true?commercial:null
   });
-  await assertLiveAccess(); // Discard in-flight results if session or institutional rollout was revoked.
+  const finalAccess=await assertLiveAccess(); // Discard results when the authorization scope changes mid-turn.
+  if(finalAccess.scope_fingerprint!==initialAccess.scope_fingerprint)throw Error("FORBIDDEN");
   // Legacy chatbox staging contract: the already-published UI requires these fields.
   // This adapter changes no records or UI and never claims an operational action.
   const supported=new Set(["product","attendance","finance","collections","inventory",
