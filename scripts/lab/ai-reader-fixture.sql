@@ -9,6 +9,9 @@ CREATE OR REPLACE FUNCTION public.has_permission(requested_permission text) RETU
 $$;
 CREATE SCHEMA instituva_ai_internal;
 CREATE ROLE instituva_ai_reader NOLOGIN NOINHERIT;
+-- Local Supabase postgres is not a superuser. Temporary ownership setup only.
+GRANT instituva_ai_reader TO postgres;
+GRANT CREATE ON SCHEMA public TO instituva_ai_reader;
 CREATE TABLE instituva_ai_internal.resources(table_name text PRIMARY KEY,permission_code text,module_code text,sensitive boolean,allowed_columns text[]);
 INSERT INTO instituva_ai_internal.resources VALUES ('finance_records','finance.read','administration',true,ARRAY['id','record_type','category','concept','month','year','amount']),('collection_items','collections.read','collections',true,ARRAY['id','accession_number','title','category','location','condition','status']);
 CREATE TABLE public.finance_records(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),museum_id uuid REFERENCES public.museums(id),record_type text,category text,concept text,month text,year integer,amount numeric);
