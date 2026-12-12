@@ -4,6 +4,9 @@
 -- Do not apply this file to production until the isolated checks in the report pass.
 begin;
 
+-- Bounded lock wait: fail atomically rather than blocking institutional work.
+set local lock_timeout = '5s';
+
 do $catalog_guard$
 begin
   if not exists (
@@ -23,6 +26,11 @@ begin
   end if;
 end
 $catalog_guard$;
+
+-- One institution at a time: accelerate the exact active-seat predicate used
+-- by the snapshot, quota check, and transactional plan change. No row rewrite.
+create index employees_account_active_museum_idx
+  on public.employees (museum_id) where status = 'activo';
 
 create table if not exists public.subscription_catalog_release (
   version text primary key,
