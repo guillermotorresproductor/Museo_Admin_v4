@@ -178,10 +178,9 @@ function renderSubscription(state) {
   }
   const bound=state.catalog_binding_verified===true;
   const change=document.querySelector('#subscription-change');
-  if(change&&bound)change.hidden=true;
+  if(change)change.hidden=bound||!hasPermission('system.configure');
   const baseCodes=catalog.find(p=>p.code==='esencial').modules;
   const additionalCodes=catalog.find(p=>p.code==='profesional').modules.filter(code=>!baseCodes.includes(code));
-  const baseModules=accountModuleLabels(baseCodes,language,state.catalog_version);
   const additionalModules=accountModuleLabels(additionalCodes,language,state.catalog_version);
   if (selected) {
     const description = accountPlanDescriptions[selected.code].labels[language];
@@ -268,7 +267,7 @@ function bindSubscriptionAdmin() {
   const say = (text) => { if (message) message.textContent = text || ''; };
   const technical = typeof hasPermission === 'function' && hasPermission('system.configure');
   document.querySelector('#subscription-technical').hidden = !technical || !['', '#cuenta'].includes(location.hash);
-  document.querySelector('#subscription-change').hidden = !technical;
+  document.querySelector('#subscription-change').hidden = !technical || accountSnapshot?.catalog_binding_verified===true;
   document.querySelector('#subscription-link').hidden = !technical;
   document.querySelector('#subscription-manual').hidden = !technical;
   const plan = document.querySelector('#subscription-plan');
