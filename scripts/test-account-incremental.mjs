@@ -147,5 +147,14 @@ select public.subscription_register_manual_invoice('check',160000,date '2026-11-
 reset test.uid;
 select 'PASS: synthetic JWT HTTP fixture ready' as result;
 `;
-const output = http ? [...bootstrap,checks,'begin;',reverse,'commit;',verify,httpFixture,'begin;',forward,'commit;',httpAuth] : [...bootstrap,checks,'begin;',reverse,'commit;',verify];
+// Real local Auth path reuses the exact migration bootstrap without replacing auth.uid/role.
+const realAuth=process.argv.includes('--real-auth-bootstrap');
+const realFixture=()=> {
+ let s=fixture.replace("current_database() <> 'account_incremental_synthetic'","current_database() <> 'postgres' OR to_regclass('auth.sessions') IS NULL");
+ s=s.split('\n').filter(line=>!/^create role (anon|authenticated|service_role) nologin;|^create schema auth;|^create function auth\.(uid|role)\(/.test(line)).join('\n');
+ s=s.replace('create schema extensions;','create schema if not exists extensions;').replace('create extension pgcrypto with schema extensions;','create extension if not exists pgcrypto with schema extensions;').replace('create schema supabase_migrations;','create schema if not exists supabase_migrations;').replace('create table supabase_migrations.schema_migrations(','create table if not exists supabase_migrations.schema_migrations(');
+ return s;
+};
+const realBootstrap=[bootstrap[0],realAuth?realFixture():fixture,...bootstrap.slice(2)];
+const output = realAuth ? realBootstrap : http ? [...bootstrap,checks,'begin;',reverse,'commit;',verify,httpFixture,'begin;',forward,'commit;',httpAuth] : [...bootstrap,checks,'begin;',reverse,'commit;',verify];
 process.stdout.write(output.join('\n')+'\n');
