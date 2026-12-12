@@ -61,9 +61,9 @@ DECLARE actor uuid; m uuid; a catalog_lab.binding_approvals; r catalog_lab.bindi
  b catalog_lab.contract_release; target catalog_lab.releases; result jsonb; before_value jsonb;
 BEGIN
  actor:=catalog_lab.live_actor(); m:=p_museum;
- IF m IS NULL OR p_approval IS NULL OR p_request IS NULL OR NOT catalog_lab.binding_authorized(m,p_central) THEN RAISE EXCEPTION 'CHANGE_FORBIDDEN' USING ERRCODE='42501'; END IF;
+ IF m IS NULL OR p_approval IS NULL OR p_request IS NULL OR catalog_lab.binding_authorized(m,p_central) IS DISTINCT FROM true THEN RAISE EXCEPTION 'CHANGE_FORBIDDEN' USING ERRCODE='42501'; END IF;
  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('instituva-subscription:'||m::text)::bigint);
- IF catalog_lab.live_actor()<>actor OR NOT catalog_lab.binding_authorized(m,p_central) THEN RAISE EXCEPTION 'CHANGE_FORBIDDEN' USING ERRCODE='42501'; END IF;
+ IF catalog_lab.live_actor()<>actor OR catalog_lab.binding_authorized(m,p_central) IS DISTINCT FROM true THEN RAISE EXCEPTION 'CHANGE_FORBIDDEN' USING ERRCODE='42501'; END IF;
  -- Lock current session and grants in the local authorization fixture.
  PERFORM 1 FROM auth.sessions WHERE id=(auth.jwt()->>'session_id')::uuid AND user_id=actor FOR SHARE;
  IF NOT FOUND THEN RAISE EXCEPTION 'SESSION_FORBIDDEN' USING ERRCODE='42501'; END IF;
