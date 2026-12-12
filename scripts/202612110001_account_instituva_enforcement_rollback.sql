@@ -9,7 +9,7 @@ begin
   if exists (select 1 from public.subscription_invoices) then
     raise exception 'ROLLBACK_REFUSED_INSTITUTIONAL_INVOICE'
       using errcode = 'P0001',
-            hint = 'Keep the invoice rows. Restore the database from the backup taken before 202612110001.';
+            hint = 'Keep the invoice rows. Use a forward correction; never restore production over subsequent institutional activity.';
   end if;
   if exists (select 1 from public.profiles where preferred_language is not null) then
     raise exception 'ROLLBACK_REFUSED_LANGUAGE_PREFERENCE'
@@ -29,11 +29,26 @@ begin
 end
 $refuse_account_rollback$;
 
-drop trigger if exists subscription_module_write_guard on public.maintenance_tasks;
-drop trigger if exists subscription_module_write_guard on public.institutional_announcements;
-drop trigger if exists subscription_module_write_guard on public.rental_approval_controls;
-drop trigger if exists subscription_module_write_guard on public.calendar_events;
-drop trigger if exists subscription_app_record_rental_guard on public.app_records;
+-- Match optional-table handling in the forward migration. Some museums
+-- do not have a dedicated announcements table.
+do $rollback_module_triggers$
+declare
+  item record;
+begin
+  for item in select * from (values
+    ('maintenance_tasks', 'subscription_module_write_guard'),
+    ('institutional_announcements', 'subscription_module_write_guard'),
+    ('rental_approval_controls', 'subscription_module_write_guard'),
+    ('calendar_events', 'subscription_module_write_guard'),
+    ('app_records', 'subscription_app_record_rental_guard')
+  ) as mapped(tab, trigger_name)
+  loop
+    if to_regclass('public.' || item.tab) is not null then
+      execute format('drop trigger if exists %I on public.%I', item.trigger_name, item.tab);
+    end if;
+  end loop;
+end
+$rollback_module_triggers$;
 drop function if exists public.subscription_app_record_rental_guard();
 
 drop function if exists public.instituva_ai_account_context();
