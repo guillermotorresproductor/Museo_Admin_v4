@@ -57,7 +57,7 @@ Deno.serve(async(req:Request)=>{
     return access;
   };
   const initialAccess=await assertLiveAccess();
-  const knowledgeScope=initialAccess.mode==='pilot'&&initialAccess.contract_bound===false?'pilot':'collective';
+  const knowledgeScope=initialAccess.knowledge_scope==='pilot'&&initialAccess.contract_bound===false?'pilot':'collective';
   const loadCollective=async()=>{
     const {data:release,error}=await client.rpc('instituva_collective_release');
     if(error||!await verifyCollectiveRelease(release))throw Error('NOT_ENABLED');
