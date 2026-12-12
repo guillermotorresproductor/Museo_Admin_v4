@@ -1,0 +1,27 @@
+name: Collective web scope acceptance
+on:
+  push:
+    branches: ['reconcile/collective-web-isolation']
+    paths: ['supabase/functions/instituva-ai-v2/**','tests/collective-web-isolation.test.mjs','.github/workflows/collective-web-scope-ci.yml']
+permissions:
+  contents: read
+concurrency:
+  group: collective-web-scope-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Focused collective tool isolation (no model or hosted calls)
+        run: node --test tests/collective-web-isolation.test.mjs
+      - name: Compile changed Edge source
+        run: npx --yes deno@2.5.6 check --no-lock supabase/functions/instituva-ai-v2/index.ts
+      - name: Verify source unchanged
+        run: git diff --exit-code
