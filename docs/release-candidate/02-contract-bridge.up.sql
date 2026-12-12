@@ -307,6 +307,7 @@ CREATE TABLE instituva_contract_private.binding_approvals(
  target_limit integer,target_cents integer,reason text NOT NULL CHECK(length(btrim(reason)) BETWEEN 1 AND 2000),
  valid_until timestamptz NOT NULL,effective_at timestamptz NOT NULL,approved_at timestamptz NOT NULL DEFAULT clock_timestamp(),revoked_at timestamptz,compatibility_verified boolean NOT NULL,contract_verified boolean NOT NULL,billing_verified boolean NOT NULL,
  contract_evidence_sha256 text NOT NULL CHECK(contract_evidence_sha256 ~ '^[0-9a-f]{64}$'),billing_evidence_sha256 text NOT NULL CHECK(billing_evidence_sha256 ~ '^[0-9a-f]{64}$'),compatibility_evidence_sha256 text NOT NULL CHECK(compatibility_evidence_sha256 ~ '^[0-9a-f]{64}$'),
+ required_modules text[] NOT NULL,
  CHECK(actor_id=approved_by), CHECK(valid_until>approved_at), CHECK(revoked_at IS NULL OR revoked_at>=approved_at)
 );
 CREATE TABLE instituva_contract_private.binding_receipts(
@@ -727,6 +728,48 @@ CREATE OR REPLACE FUNCTION public.subscription_module_decision(p_museum uuid,p_m
 CREATE OR REPLACE FUNCTION public.subscription_snapshot() RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$ SELECT instituva_contract_private.account_projection() $$;
 CREATE OR REPLACE FUNCTION public.instituva_ai_account_context() RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$ SELECT instituva_contract_private.ai_projection() $$;
 
+-- Trusted private evidence preparation, not a contractual approval or public RPC.
+-- Caller must independently verify and retain the exact evidence documents before invoking.
+CREATE FUNCTION instituva_contract_private.prepare_binding(
+ p_museum uuid,p_version text,p_plan text,p_limit integer,p_cents integer,
+ p_expected_updated_at timestamptz,p_expected_plan text,p_expected_version text,
+ p_required_modules text[],p_contract_sha text,p_billing_sha text,p_compatibility_sha text,
+ p_reason text,p_effective_at timestamptz,p_valid_until timestamptz
+) RETURNS uuid LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $prepare$
+DECLARE actor uuid; s public.museum_subscriptions; b instituva_contract_private.contract_release; capacity integer; price integer; currency_code text; id uuid;
+BEGIN
+ IF p_museum IS NULL OR p_version IS NULL OR p_plan IS NULL OR p_plan NOT IN ('esencial','profesional','empresarial')
+ OR p_required_modules IS NULL OR cardinality(p_required_modules)>100 OR array_position(p_required_modules,NULL) IS NOT NULL
+ OR EXISTS(SELECT 1 FROM unnest(p_required_modules) v WHERE v !~ '^[a-z_]{1,60}$')
+ OR p_contract_sha IS NULL OR p_contract_sha !~ '^[0-9a-f]{64}$'
+ OR p_billing_sha IS NULL OR p_billing_sha !~ '^[0-9a-f]{64}$'
+ OR p_compatibility_sha IS NULL OR p_compatibility_sha !~ '^[0-9a-f]{64}$'
+ OR nullif(btrim(p_reason),'') IS NULL OR length(p_reason)>2000
+ OR p_effective_at IS NULL OR p_valid_until IS NULL OR p_valid_until<=greatest(clock_timestamp(),p_effective_at)
+ OR p_valid_until>clock_timestamp()+interval '24 hours'
+ THEN RAISE EXCEPTION 'INVALID_VERIFIED_EVIDENCE' USING ERRCODE='22023'; END IF;
+ PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('instituva-subscription:'||p_museum::text)::bigint);
+ SELECT ceo_user_id INTO actor FROM instituva_contract_private.activation_control WHERE singleton FOR SHARE;
+ IF actor IS NULL OR NOT EXISTS(SELECT 1 FROM central_private.staff st JOIN central_private.institution_grants g ON g.user_id=st.user_id JOIN central_private.binding_grants w ON w.user_id=st.user_id AND w.institution_id=g.institution_id WHERE st.user_id=actor AND st.active AND g.institution_id=p_museum AND g.central_role='ceo' AND g.active AND w.active) THEN RAISE EXCEPTION 'CEO_NOT_CONFIGURED' USING ERRCODE='42501'; END IF;
+ PERFORM 1 FROM instituva_contract_private.releases WHERE version=p_version AND state='approved' FOR SHARE;
+ IF NOT FOUND OR NOT instituva_contract_private.matrix_matches(p_version) OR EXISTS(SELECT 1 FROM instituva_contract_private.plan_modules pm LEFT JOIN instituva_contract_private.capability_evidence e USING(version,module_code) WHERE pm.version=p_version AND e.verified IS DISTINCT FROM true) THEN RAISE EXCEPTION 'RELEASE_NOT_READY'; END IF;
+ IF EXISTS(SELECT 1 FROM unnest(p_required_modules) req WHERE NOT EXISTS(SELECT 1 FROM instituva_contract_private.plan_modules pm WHERE pm.version=p_version AND pm.plan_code=p_plan AND pm.module_code=req)) THEN RAISE EXCEPTION 'REQUIRED_MODULES_NOT_INCLUDED'; END IF;
+ SELECT * INTO s FROM public.museum_subscriptions WHERE museum_id=p_museum FOR UPDATE;
+ IF NOT FOUND OR s.status IS DISTINCT FROM 'active' OR s.updated_at IS DISTINCT FROM p_expected_updated_at OR s.plan_code IS DISTINCT FROM p_expected_plan THEN RAISE EXCEPTION 'STALE_SUBSCRIPTION'; END IF;
+ SELECT * INTO b FROM instituva_contract_private.contract_release WHERE museum_id=p_museum FOR UPDATE;
+ IF b.version IS DISTINCT FROM p_expected_version OR (b.version IS NOT NULL AND b.plan_code IS DISTINCT FROM s.plan_code) THEN RAISE EXCEPTION 'STALE_CONTRACT_VERSION'; END IF;
+ SELECT employee_limit,monthly_amount_cents,currency INTO capacity,price,currency_code FROM public.subscription_plans WHERE code=p_plan;
+ IF currency_code IS DISTINCT FROM 'USD' OR (p_plan='esencial' AND (price IS DISTINCT FROM 100000 OR capacity IS DISTINCT FROM 10)) OR (p_plan='profesional' AND (price IS DISTINCT FROM 160000 OR capacity IS DISTINCT FROM 25)) OR (p_plan='empresarial' AND price IS DISTINCT FROM 250000) THEN RAISE EXCEPTION 'CATALOG_MISMATCH'; END IF;
+ IF p_plan='empresarial' THEN capacity:=p_limit;price:=p_cents;
+ ELSIF p_limit IS NOT NULL OR p_cents IS NOT NULL THEN RAISE EXCEPTION 'INVALID_TERMS'; END IF;
+ IF capacity IS NULL OR capacity<1 OR price IS NULL OR (p_plan='empresarial' AND price<250000) OR (SELECT count(*) FROM public.employees WHERE museum_id=p_museum AND status='activo')>capacity THEN RAISE EXCEPTION 'TERMS_OR_CAPACITY_BLOCKED'; END IF;
+ IF EXISTS(SELECT 1 FROM instituva_contract_private.binding_approvals a WHERE a.museum_id=p_museum AND a.revoked_at IS NULL AND a.valid_until>clock_timestamp() AND NOT EXISTS(SELECT 1 FROM instituva_contract_private.binding_receipts r WHERE r.approval_id=a.id)) THEN RAISE EXCEPTION 'EXISTING_PREPARATION'; END IF;
+ INSERT INTO instituva_contract_private.binding_approvals(museum_id,actor_id,approved_by,expected_updated_at,expected_plan,expected_version,target_version,target_plan,target_limit,target_cents,reason,valid_until,effective_at,compatibility_verified,contract_verified,billing_verified,contract_evidence_sha256,billing_evidence_sha256,compatibility_evidence_sha256,required_modules)
+ VALUES(p_museum,actor,actor,s.updated_at,s.plan_code,b.version,p_version,p_plan,p_limit,p_cents,p_reason,p_valid_until,p_effective_at,true,true,true,p_contract_sha,p_billing_sha,p_compatibility_sha,p_required_modules) RETURNING binding_approvals.id INTO id;
+ RETURN id;
+END $prepare$;
+REVOKE ALL ON FUNCTION instituva_contract_private.prepare_binding(uuid,text,text,integer,integer,timestamptz,text,text,text[],text,text,text,text,timestamptz,timestamptz) FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE FUNCTION instituva_contract_private.commit_binding(p_museum uuid,p_approval uuid,p_request uuid) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE actor uuid; m uuid; a instituva_contract_private.binding_approvals; r instituva_contract_private.binding_receipts; s public.museum_subscriptions;
  b instituva_contract_private.contract_release; target instituva_contract_private.releases; result jsonb; before_value jsonb;
@@ -760,6 +803,7 @@ BEGIN
  SELECT * INTO b FROM instituva_contract_private.contract_release WHERE museum_id=m FOR UPDATE;
  IF b.version IS DISTINCT FROM a.expected_version THEN RAISE EXCEPTION 'STALE_CONTRACT_VERSION'; END IF;
  before_value:=jsonb_build_object('plan_code',s.plan_code,'catalog_version',b.version,'monthly_amount_cents',s.monthly_amount_cents,'custom_employee_limit',s.custom_employee_limit);
+ IF EXISTS(SELECT 1 FROM unnest(a.required_modules) req WHERE NOT EXISTS(SELECT 1 FROM instituva_contract_private.plan_modules pm WHERE pm.version=a.target_version AND pm.plan_code=a.target_plan AND pm.module_code=req)) THEN RAISE EXCEPTION 'REQUIRED_MODULES_NOT_INCLUDED'; END IF;
  IF a.target_plan<>'empresarial' AND (a.target_limit IS NOT NULL OR a.target_cents IS NOT NULL) THEN RAISE EXCEPTION 'INVALID_TERMS'; END IF;
  INSERT INTO instituva_contract_private.transition_permits VALUES(m,a.id,txid_current(),actor);
  PERFORM instituva_contract_private.apply_plan_core(m,a.target_plan,a.target_limit,a.target_cents,a.reason);
@@ -767,7 +811,7 @@ BEGIN
  VALUES(m,a.target_version,a.target_plan,clock_timestamp())
  ON CONFLICT(museum_id) DO UPDATE SET version=excluded.version,plan_code=excluded.plan_code,approved_at=excluded.approved_at;
  result:=jsonb_build_object('museum_id',m,'plan_code',a.target_plan,'catalog_version',a.target_version,'replayed',false);
- PERFORM public.subscription_write_audit(m,'subscription_contract_binding',s.id,before_value,result||jsonb_build_object('approval_id',a.id,'approved_by',a.approved_by,'request_id',p_request,'confirmation','explicit_contract_commit','confirmed_at',clock_timestamp(),'confirmation_session_id',(auth.jwt()->>'session_id')::uuid,'reason',a.reason));
+ PERFORM public.subscription_write_audit(m,'subscription_contract_binding',s.id,before_value,result||jsonb_build_object('approval_id',a.id,'approved_by',a.approved_by,'request_id',p_request,'contract_evidence_sha256',a.contract_evidence_sha256,'billing_evidence_sha256',a.billing_evidence_sha256,'compatibility_evidence_sha256',a.compatibility_evidence_sha256,'confirmation','explicit_contract_commit','confirmed_at',clock_timestamp(),'confirmation_session_id',(auth.jwt()->>'session_id')::uuid,'reason',a.reason));
  DELETE FROM instituva_contract_private.transition_permits WHERE museum_id=m;
  INSERT INTO instituva_contract_private.binding_receipts(request_id,approval_id,museum_id,actor_id,result) VALUES(p_request,p_approval,m,actor,result);
  RETURN result;
@@ -797,6 +841,7 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM instituva_contract_private.releases r WHERE r.version=a.target_version AND r.state='approved')
  OR NOT instituva_contract_private.matrix_matches(a.target_version)
  OR EXISTS(SELECT 1 FROM instituva_contract_private.plan_modules pm LEFT JOIN instituva_contract_private.capability_evidence e USING(version,module_code) WHERE pm.version=a.target_version AND e.verified IS DISTINCT FROM true)
+ OR EXISTS(SELECT 1 FROM unnest(a.required_modules) req WHERE NOT EXISTS(SELECT 1 FROM instituva_contract_private.plan_modules pm WHERE pm.version=a.target_version AND pm.plan_code=a.target_plan AND pm.module_code=req))
  OR a.approved_by IS DISTINCT FROM auth.uid()
  THEN RETURN jsonb_build_object('institution_id',p_institution,'plan_code',p_plan,'activation_enabled',false,'blocker','RELEASE_NOT_READY'); END IF;
  SELECT employee_limit,monthly_amount_cents INTO capacity,price FROM public.subscription_plans WHERE code=p_plan;
