@@ -1,0 +1,83 @@
+name: Private contract evidence preparation acceptance
+on:
+  push:
+    branches: ['reconcile/contract-evidence-preparation']
+    paths: ['docs/release-candidate/**','scripts/lab/release-foundation.integration.mjs','scripts/lab/release-bridge.integration.mjs','tests/collective-release.test.mjs','supabase/functions/instituva-ai-v2/collective-knowledge.mjs','.github/workflows/contract-evidence-ci.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: contract-evidence-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  real-auth:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Install verified Supabase CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/central-cli"
+          cd "$RUNNER_TEMP/central-cli"
+          curl --fail --silent --show-error --location --proto '=https' --retry 2 -o cli.tar.gz https://github.com/supabase/cli/releases/download/v3.6.0/supabase_3.6.0_linux_amd64.tar.gz
+          echo 'cbba6a39960ff3b4ca8c8052c0ae41dd150d15f0fa50fe1d86e29e2e96890327  cli.tar.gz' | sha256sum -c -
+          tar -xzf cli.tar.gz
+          test -x supabase
+          echo "$PWD" >> "$GITHUB_PATH"
+      - name: Start disposable local stack (no hosted project)
+        shell: bash
+        env:
+          SUPABASE_TELEMETRY_DISABLED: '1'
+        run: |
+          set -euo pipefail
+          umask 077
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD SUPABASE_PROJECT_ID
+          mkdir -p "$RUNNER_TEMP/central-local/supabase"
+          cd "$RUNNER_TEMP/central-local"
+          cat > supabase/config.toml <<'EOF'
+          project_id = "instituva-central-ci"
+          [api]
+          enabled = true
+          port = 54321
+          schemas = ["public"]
+          extra_search_path = ["public", "extensions"]
+          [db]
+          port = 54322
+          major_version = 17
+          [db.seed]
+          enabled = false
+          [auth]
+          enabled = true
+          site_url = "http://127.0.0.1:3000"
+          jwt_expiry = 3600
+          enable_signup = false
+          enable_anonymous_sign_ins = false
+          [auth.email]
+          enabled = true
+          enable_confirmations = false
+          [auth.mfa.totp]
+          enroll_enabled = true
+          verify_enabled = true
+          EOF
+          supabase start --help
+          supabase status --help
+          supabase start > "$RUNNER_TEMP/central-start.log" 2>&1 || { echo 'Local stack failed to start'; tail -n 15 "$RUNNER_TEMP/central-start.log" | sed -E 's/[A-Za-z0-9_.-]{40,}/[REDACTED]/g'; exit 1; }
+          supabase status --output json > "$RUNNER_TEMP/central-status.json"
+      - name: Test reversible bridge with actual local Auth
+        run: node scripts/lab/release-bridge.integration.mjs "$RUNNER_TEMP/central-status.json"
+      - name: Stop disposable stack
+        if: always()
+        shell: bash
+        run: |
+          if [ -d "$RUNNER_TEMP/central-local/supabase" ] && command -v supabase >/dev/null; then
+            cd "$RUNNER_TEMP/central-local"
+            supabase stop --no-backup > /dev/null 2>&1 || true
+          fi
+          rm -f "$RUNNER_TEMP/central-status.json" "$RUNNER_TEMP/central-start.log"
