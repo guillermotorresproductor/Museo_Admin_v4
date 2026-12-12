@@ -113,6 +113,17 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.subscription_module_decision(uuid,text) FROM PUBLIC,anon,authenticated;
 
+-- Existing direct plan RPC cannot bypass a binding even when economics are unchanged.
+-- Preserve every original business check and update; insert the additional guard after the existing lock.
+DO $plan_guard$
+DECLARE original text; marker text:='  select * into sub from public.museum_subscriptions where museum_id = m for update;';
+BEGIN
+ original:=pg_get_functiondef('public.subscription_change_plan(text,integer,integer,text)'::regprocedure);
+ IF position(marker IN original)=0 THEN RAISE EXCEPTION 'UNEXPECTED_ORIGINAL_PLAN_WRITER'; END IF;
+ EXECUTE replace(original,marker,
+ '  if exists(select 1 from catalog_lab.contract_release where museum_id=m) and not exists(select 1 from catalog_lab.transition_permits p where p.museum_id=m and p.actor_id=auth.uid() and p.transaction_id=txid_current()) then raise exception ''VERSIONED_TRANSITION_REQUIRED'' using errcode=''42501''; end if;'||chr(10)||marker);
+END $plan_guard$;
+
 -- Public wrappers only for this isolated Auth acceptance stack, no exposure of the private schema.
 CREATE FUNCTION public.lab_commit_binding(p_approval uuid,p_request uuid) RETURNS jsonb LANGUAGE sql SECURITY DEFINER SET search_path='' AS $$ SELECT catalog_lab.commit_binding(p_approval,p_request) $$;
 CREATE FUNCTION public.lab_contract_workspace() RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
