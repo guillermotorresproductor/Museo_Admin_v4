@@ -164,7 +164,7 @@ function renderSubscription(state) {
       return;
     }
     const summary = accountElement('div', null, 'account-summary');
-    summary.append(accountField(accountText(language, 'contractedPlan'), state.plan_name || accountText(language, 'unassigned')), accountField(accountText(language, 'subscription'), accountStatusLabel(language, state.status)));
+    summary.append(accountField(accountText(language, 'contractedPlan'), (Object.hasOwn(accountPlanDescriptions, state.plan_code) ? accountPlanDescriptions[state.plan_code].labels[language].name : accountText(language, 'unassigned'))), accountField(accountText(language, 'subscription'), accountStatusLabel(language, state.status)));
     host.append(summary, accountElement('h3', accountText(language, 'invoiceHistory')));
     accountInvoiceRows(host, language, state.invoices);
     return;
@@ -230,7 +230,7 @@ function renderSubscription(state) {
     ? accountText(language, 'unavailable')
     : String(state.active_employees) + (state.employee_limit == null ? '' : accountText(language, 'of') + state.employee_limit);
   summary.append(
-    accountField(accountText(language, 'contractedPlan'), state.plan_name || accountText(language, 'unassigned')),
+    accountField(accountText(language, 'contractedPlan'), (Object.hasOwn(accountPlanDescriptions, state.plan_code) ? accountPlanDescriptions[state.plan_code].labels[language].name : accountText(language, 'unassigned'))),
     accountField(accountText(language, 'state'), accountStatusLabel(language, state.status)),
     accountField(accountText(language, 'activeEmployees'), activeText)
   );
