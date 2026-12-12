@@ -3,6 +3,10 @@
 -- Run this before the 202612110002 rollback.
 begin;
 
+-- Restore the preceding same-museum policy only during controlled atomic rollback.
+alter policy museum_subscriptions_read on public.museum_subscriptions
+  using (museum_id = public.current_user_museum_id());
+
 drop function if exists public.subscription_record_stripe_invoice(text, text, text, text, text, text, integer, text, uuid, date, date, text);
 drop function if exists public.subscription_register_manual_invoice(text, integer, date, date, text, text, text, text, text);
 
