@@ -3,7 +3,7 @@ BEGIN;
 SET LOCAL lock_timeout='5s';
 LOCK TABLE central_private.binding_grants,instituva_contract_private.activation_control,instituva_contract_private.binding_approvals,instituva_contract_private.binding_receipts,instituva_contract_private.transition_permits,instituva_contract_private.contract_release,public.subscription_events,public.audit_logs IN ACCESS EXCLUSIVE MODE;
 DO $$ BEGIN
- IF EXISTS(SELECT 1 FROM central_private.binding_grants) OR EXISTS(SELECT 1 FROM instituva_contract_private.activation_control WHERE enabled)
+ IF EXISTS(SELECT 1 FROM central_private.binding_grants) OR EXISTS(SELECT 1 FROM instituva_contract_private.activation_control WHERE enabled OR ceo_user_id IS NOT NULL)
  OR EXISTS(SELECT 1 FROM instituva_contract_private.binding_approvals) OR EXISTS(SELECT 1 FROM instituva_contract_private.binding_receipts) OR EXISTS(SELECT 1 FROM instituva_contract_private.transition_permits)
  OR EXISTS(SELECT 1 FROM instituva_contract_private.contract_release) OR EXISTS(SELECT 1 FROM public.subscription_events WHERE central_actor_id IS NOT NULL) OR EXISTS(SELECT 1 FROM public.audit_logs WHERE central_actor_id IS NOT NULL)
  OR (SELECT count(*) FROM instituva_contract_private.bridge_fingerprints)<>4
