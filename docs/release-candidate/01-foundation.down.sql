@@ -194,7 +194,11 @@ DO $$ BEGIN
  OR NOT instituva_contract_private.matrix_matches('2026-12-12.candidate.1')
  OR (SELECT count(*) FROM instituva_contract_private.capability_evidence)<>17
  THEN RAISE EXCEPTION 'ROLLBACK_REFUSED_PRESERVE_HISTORY'; END IF;
-END $$;
+ -- PL/pgSQL body references may not be tracked as catalog dependencies.
+ IF to_regprocedure('public.instituva_central_dossier(text,uuid,uuid,text,integer)') IS NOT NULL THEN
+  RAISE EXCEPTION 'ROLLBACK_REFUSED_DEPENDENT_DOSSIER';
+ END IF;
+END $;
 DROP FUNCTION public.instituva_collective_release();
 DROP TABLE instituva_collective_private.releases;
 DROP FUNCTION instituva_collective_private.guard();
