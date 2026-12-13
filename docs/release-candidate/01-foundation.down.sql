@@ -198,7 +198,7 @@ DO $$ BEGIN
  IF to_regprocedure('public.instituva_central_dossier(text,uuid,uuid,text,integer)') IS NOT NULL THEN
   RAISE EXCEPTION 'ROLLBACK_REFUSED_DEPENDENT_DOSSIER';
  END IF;
-END $;
+END $$;
 DROP FUNCTION public.instituva_collective_release();
 DROP TABLE instituva_collective_private.releases;
 DROP FUNCTION instituva_collective_private.guard();
