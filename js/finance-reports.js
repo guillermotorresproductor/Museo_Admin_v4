@@ -1,4 +1,17 @@
 // GOV-FIN-REPORTS-001 — presentation-only controller. No write endpoints.
+// GOV-FIN-002: applies only to the museum explicitly configured by the caller.
+function financeReportHistoryClass(entry, cutoff) {
+  if (!cutoff) return "audit";
+  const at = Date.parse(entry.created_at);
+  const boundary = Date.parse(cutoff + "T04:00:00Z"); // Puerto Rico UTC-4.
+  if (!Number.isFinite(at)) return "review";
+  if (entry.action === "finance_clear_test_amounts" ||
+      (entry.action === "update_finance_record" && at < boundary)) return "archive";
+  if (entry.action === "finance_budget_line_reclassify") return "administrative";
+  if (entry.action === "update_finance_record" && at < Date.parse("2026-10-03T04:00:00Z")) return "review";
+  return "audit";
+}
+
 function financeReportsMount(panel, ctx) {
   "use strict";
   const specs = [
@@ -13,6 +26,8 @@ function financeReportsMount(panel, ctx) {
     ["execution","Ejecución presupuestaria","Presupuesto y movimientos reconocidos, sin duplicar fuentes."],
     ["audit","Auditoría","Historial de modificaciones de celdas presupuestarias."]
   ];
+  const cutoff = ctx.accountingStart || null;
+  if(cutoff) specs.push(["archive","Archivo histórico de pruebas","Fuera de contabilidad; conserva evidencia original."],["review","Pendientes de verificación","Modificaciones históricas y aclaraciones."]);
   const dateOk = v => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().slice(0,10) === v;
   const lastDay = month => { const [y,m] = month.split("-").map(Number); return new Date(Date.UTC(y,m,0)).toISOString().slice(0,10); };
   const number = v => v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v);
@@ -24,6 +39,7 @@ function financeReportsMount(panel, ctx) {
   const make = (tag, content, cls) => {const e=document.createElement(tag);if(content!==undefined)e.textContent=content;if(cls)e.className=cls;return e;};
   const root=make("section");root.dataset.financeReportCenter="";panel.replaceChildren(root);
   const head=make("div");head.append(make("p","Reportes","page-kicker"),make("h3","Centro de Reportes Financieros"),make("p","Consulta de solo lectura. Seleccione un reporte y sus parámetros."));
+  if(cutoff) head.append(make("p","Inicio contable autorizado: "+cutoff+". Las cantidades históricas de prueba no son movimientos contables."));
   root.append(head);
   const choices=make("div",undefined,"finance-config-grid");root.append(choices);
   const form=make("form",undefined,"form-grid");root.append(form);
@@ -34,7 +50,8 @@ function financeReportsMount(panel, ctx) {
   const csvButton=button("Exportar CSV (compatible con Excel)",()=>exportReport("csv"));
   const printButton=button("Imprimir / Guardar PDF",()=>exportReport("print"));
   let kind="summary", seq=0, current=null, busy=false, fields={}, activeChoice;
-  const permitted = k=>ctx.access() && (k!=="payroll" || ctx.permission("compensation.read")&&ctx.permission("attendance.history.read")) && (k!=="attendance" || ctx.permission("attendance.history.read"));
+  const historical = k=>k==="archive"||k==="review";
+  const permitted = k=>ctx.access() && (!historical(k)||Boolean(ctx.canReadHistory?.())) && (k!=="payroll" || ctx.permission("compensation.read")&&ctx.permission("attendance.history.read")) && (k!=="attendance" || ctx.permission("attendance.history.read"));
   const alive=()=>root.isConnected && ctx.access();
   const payrollAllowed=()=>ctx.permission("compensation.read")&&ctx.permission("attendance.history.read");
   const exportable=()=>alive() && current && permitted(current.kind) && (!current.requiresPayroll || payrollAllowed()) && ctx.permission("finance.export");
@@ -57,13 +74,17 @@ function financeReportsMount(panel, ctx) {
     if(["summary","budget","execution"].includes(k)){
       fields.month=field("Mes fiscal","select",month,ctx.months().map(m=>[m,m]));
       if(!fields.month.value) fields.month.selectedIndex=0;
+    }else if(historical(k)){
+      form.append(make("p","Historial de transición de 2026. Solo lectura; no se trasladan ni borran registros."));
     }else if(k!=="audit"){
-      fields.from=field("Desde","date",month+"-01");
+      const floor=cutoff&&["income","expense","invoices","checks"].includes(k)?cutoff:null;
+      fields.from=field("Desde","date",floor&&month+"-01"<floor?floor:month+"-01");
       fields.to=field("Hasta","date",today);
+      if(floor){fields.from.min=floor;fields.to.min=floor;}
     }else{
       fields.year=field("Año fiscal de los registros","number",String(ctx.year()));
       fields.year.min="1900";fields.year.max="2100";fields.year.step="1";
-      form.append(make("p","La consulta existente devuelve hasta 250 cambios recientes por año fiscal. No representa el historial completo."));
+      form.append(make("p",cutoff?"Auditoría presupuestaria ordinaria, sin pruebas ni modificaciones de transición pendientes de verificación. La fuente devuelve hasta 250 cambios recientes por año fiscal.":"La consulta existente devuelve hasta 250 cambios recientes por año fiscal. No representa el historial completo."));
     }
     if(k==="invoices")fields.filter=field("Estado","select","all",[["all","Pendientes y confirmadas"],["pending_review","Pendientes"],["confirmed","Confirmadas"]]);
     if(k==="checks")fields.filter=field("Tipo de cheque","select","all",[["all","Todos los emitidos"],["payroll","Nómina"],["expense","Gastos"],["direct","Gastos directos"],["invoice","Pago de facturas"]]);
@@ -95,6 +116,7 @@ function financeReportsMount(panel, ctx) {
     const from=fields.from?.value,to=fields.to?.value,month=fields.month?.value,filter=fields.filter?.value||"",year=Number(fields.year?.value);
     current=null;result.replaceChildren();updateButtons();
     if(from!==undefined && (!dateOk(from)||!dateOk(to)||from>to)){status.textContent="Seleccione un período válido.";return;}
+    if(cutoff && ["income","expense","invoices","checks"].includes(selected) && from<cutoff){status.textContent="El período contable comienza el "+cutoff+". Las operaciones anteriores, si existen, requieren revisión documental.";return;}
     if(selected==="payroll" && (Date.parse(to)-Date.parse(from))/86400000>30){status.textContent="Por seguridad de rendimiento, consulte un máximo de 31 días por reporte de nómina.";return;}
     if(selected==="attendance" && (Date.parse(to)-Date.parse(from))/86400000>365){status.textContent="El historial admite hasta 366 días.";return;}
     if(["income","expense"].includes(selected) && !ctx.inFiscalRange(from,to)){status.textContent="Seleccione fechas dentro del año fiscal cargado en Finanzas.";return;}
@@ -102,7 +124,7 @@ function financeReportsMount(panel, ctx) {
     if(month!==undefined && !ctx.months().includes(month)){status.textContent="Seleccione un mes fiscal válido.";return;}
     busy=true;activeChoice.disabled=true;choices.querySelectorAll("button").forEach(b=>b.disabled=true);
     status.textContent="Consultando fuentes autorizadas…";
-    const report={kind:selected,title:specs.find(s=>s[0]===selected)[1],period:month|| (selected==="audit"?"Año fiscal "+year:from+" al "+to),headers:[],rows:[],money:[],note:""};
+    const report={kind:selected,title:specs.find(s=>s[0]===selected)[1],period:month|| (historical(selected)?"Historial de transición de 2026":selected==="audit"?"Año fiscal "+year:from+" al "+to),headers:[],rows:[],money:[],note:""};
     try{
       await ctx.revalidate();
       if(!alive()||!permitted(selected)||id!==seq) return;
@@ -136,17 +158,26 @@ function financeReportsMount(panel, ctx) {
         report.headers=["Empleado","Fecha","Entrada","Salida almuerzo","Regreso almuerzo","Salida","Minutos regulares","Minutos adicionales aprobados","Estado","Corregida","Excluida"];
         report.rows=people.flatMap(p=>array(p.days).map(d=>[p.name,d.shift_date,prTime(d.clock_in),prTime(d.lunch_out),prTime(d.lunch_in),prTime(d.clock_out),d.regular_minutes,d.approved_overtime_minutes,d.status,d.corrected?"Sí":"No",d.shift_excluded?"Sí":"No"]));
         report.note="Historial de asistencia autorizado. Minutos y estados proceden de la función existente; no se recalculan ni se corrigen ponches.";
+      }else if(historical(selected)){
+        const events=array(await ctx.history());
+        const classification=d=>financeReportHistoryClass(d,cutoff);
+        const municipal=d=>d.action==="finance_clear_test_amounts"&&(d.old_value?.concept==="Aportación Municipal"||d.new_value?.concept==="Aportación Municipal")&&(d.old_value?.month==="Septiembre"||d.new_value?.month==="Septiembre")&&number(d.old_value?.amount)===62000;
+        const rows=events.filter(d=>selected==="archive"?classification(d)==="archive":classification(d)==="review"||classification(d)==="administrative"||municipal(d));
+        report.headers=["Fecha y hora (PR)","Usuario (ID registrado)","Concepto","Mes presupuestario","Anterior (USD)","Nuevo (USD)","Clasificación","ID de auditoría"];
+        report.rows=rows.map(d=>[prTime(d.created_at),d.user_id,d.new_value?.concept??d.old_value?.concept,d.new_value?.month??d.old_value?.month,number(d.old_value?.amount),number(d.new_value?.amount),municipal(d)?"Limpieza histórica — aportación pendiente de verificación":classification(d)==="administrative"?"Reclasificación administrativa":classification(d)==="archive"?"Histórico de pruebas":"Pendiente de verificación",d.id]);report.money=[4,5];
+        report.note=selected==="archive"?"Historial de pruebas excluido de reportes contables. No sumar importes históricos. La limpieza de la aportación municipal de $62,000 se referencia también en revisión, sin duplicar transacciones.":"Revisión documental; no son movimientos financieros. Incluye reclasificaciones y la referencia de la limpieza de $62,000 de aportación municipal. No sumar ni restaurar importes.";
       }else if(selected==="audit"){
-        const rows=array(await ctx.audit(year));
+        const rows=array(await ctx.audit(year)).filter(d=>!cutoff||financeReportHistoryClass({...d,action:"update_finance_record"},cutoff)==="audit");
         report.headers=["Usuario","Fecha y hora (PR)","Concepto","Mes presupuestario","Anterior (USD)","Nuevo (USD)"];
         report.rows=rows.map(d=>[d.user_name,prTime(d.created_at),d.concept,d.month,number(d.old_amount),number(d.new_amount)]);report.money=[4,5];
-        report.note="Hasta 250 cambios recientes del año fiscal del registro presupuestario. No es un listado de transacciones ni certifica el historial completo.";
+        report.note="Hasta 250 cambios recientes del año fiscal del registro presupuestario, antes de aplicar filtros. No es un listado de transacciones ni certifica el historial completo."+ (cutoff?" Se excluyen pruebas y cambios de transición; consulte el archivo autorizado.":"");
       }else{
         const i=ctx.months().indexOf(month), budget=ctx.budget(), real=ctx.real(), periodRows=budget.map(r=>({...r,values:[r.values[i]]}));
         if(selected==="budget"){
           report.headers=["Tipo","Categoría","Concepto","Importe presupuestado (USD)"];
           report.rows=budget.map(r=>[r.type==="income"?"Ingreso":"Gasto",r.category,r.concept,number(r.values[i])]);report.money=[3];report.note="Solo celdas presupuestarias almacenadas. Un guion indica ausencia de importe; no es cero.";
         }else{
+          if(cutoff&&month===cutoff.slice(0,7)&&ctx.movements().some(m=>!m.voided_at&&m.counts_in_operating_balance!==false&&m.occurred_on>=month+"-01"&&m.occurred_on<cutoff))throw Error("Hay movimientos documentados previos al inicio contable en este mes. Requieren revisión antes de presentar el balance.");
           const bt=ctx.totals(periodRows);
           const hasIncome=periodRows.some(r=>r.type==="income"&&number(r.values[0])!==null);
           const hasExpense=periodRows.some(r=>r.type==="expense"&&number(r.values[0])!==null);
@@ -154,7 +185,8 @@ function financeReportsMount(panel, ctx) {
           const allowedPayroll=ctx.permission("compensation.read")&&ctx.permission("attendance.history.read");
           let actual=null;
           if(allowedPayroll && month<=ctx.today().slice(0,7)){
-            const p=await ctx.payroll(month+"-01",lastDay(month));
+            const start=cutoff&&month===cutoff.slice(0,7)?cutoff:month+"-01";
+            const p=await ctx.payroll(start,lastDay(month));
             const people=array(p?.employees);
             if(people.every(v=>number(v.actual_amount)!==null)) {
               actual=ctx.monthReal(real,ctx.payrollTotal(p),i);
@@ -165,6 +197,7 @@ function financeReportsMount(panel, ctx) {
           report.rows=[["Ingresos",hasIncome?bt.income:null,real.monthIncome(i)],["Gastos (incluye nómina real si disponible)",hasExpense?bt.expense:null,actual?.expense??null],["Balance neto",hasIncome&&hasExpense?bt.net:null,actual?.net??null],["Movimientos de gasto sin nómina calculada",null,real.monthExpense(i)]];
           report.money=[1,2];
           report.note="Los totales presupuestarios usan las celdas registradas y la fórmula existente. El total real de gastos y el balance requieren nómina autorizada y disponible. No es saldo bancario. No se suman facturas y cheques por separado.";
+          if(cutoff&&month===cutoff.slice(0,7))report.note+=" Período de operación desde "+cutoff+"; la nómina se consulta desde esa fecha.";
           if(missing)report.note+=" Celdas sin importe en el mes: "+missing+". Los subtotales reflejan únicamente importes registrados.";
           if(selected==="execution")report.note+=" Comparación mensual; no se altera el presupuesto.";
         }
