@@ -5179,6 +5179,11 @@ function bindFinanceModule() {
 
 
   let budgetReady = false;
+  let financeCoreReady = false;
+  let financeBudgetPromise = null;
+  let financeLoadVersion = 0;
+  let financeBudgetError = "";
+  let financeCoreMovements = [];
   const independentTab = () => ["facturas", "cheques", "nomina", "asistencia"].includes(activeTab);
   let activeTab = "resumen";
   let currentUser = "";
@@ -5262,7 +5267,69 @@ function bindFinanceModule() {
 
   };
 
+  const financeReadContext = () => {
+    const version = financeLoadVersion;
+    const museum = currentProfile?.museum_id;
+    const actor = getSupabaseSession()?.user?.id;
+    const valid = () => version === financeLoadVersion && Boolean(museum && actor &&
+      currentProfile?.museum_id === museum && getSupabaseSession()?.user?.id === actor &&
+      isSensitiveModuleUnlocked("finance") && hasPermission("finance.read") && !module.hidden);
+    const ensure = () => { if (!valid()) throw Error("Sesión financiera no autorizada."); };
+    return {museum,valid,ensure};
+  };
+
+  const loadFinanceBudgetRecords = async (context, year) => {
+    const records = [];
+    let pageSize = 64;
+    let cursor = "";
+    for (;;) {
+      context.ensure();
+      let page;
+      try {
+        page = await supabaseGet(`/rest/v1/finance_records?select=id,month,year,amount,budget_line_id,finance_budget_lines(record_type,category,name,sort_order,counts_in_operating_balance)&museum_id=eq.${encodeURIComponent(context.museum)}&year=eq.${year}&order=id.asc&limit=${pageSize}${cursor}`);
+      } catch (error) {
+        if (pageSize <= 8 || !/statement timeout/i.test(error.message || "")) throw error;
+        pageSize /= 2;
+        continue;
+      }
+      context.ensure();
+      if (!Array.isArray(page)) throw Error("Respuesta presupuestaria inválida.");
+      records.push(...page.map((record) => {
+        const line = record.finance_budget_lines;
+        if (!line || !line.name || !line.category || !line.record_type || typeof line.counts_in_operating_balance !== "boolean") throw Error("Hay una celda presupuestaria sin renglón canónico.");
+        return {id:record.id,month:record.month,year:record.year,amount:record.amount,budget_line_id:record.budget_line_id,record_type:line.record_type,category:line.category,concept:line.name,sort_order:line.sort_order,counts_in_operating_balance:line.counts_in_operating_balance};
+      }));
+      if (page.length < pageSize) break;
+      const next = "&id=gt." + encodeURIComponent(page[page.length - 1].id);
+      if (!page[page.length-1].id || next===cursor) throw Error("Paginación presupuestaria incompleta.");
+      cursor = next;
+    }
+    context.ensure();
+    return records;
+  };
+  const ensureFinanceBudget = () => {
+    if (budgetReady) return Promise.resolve();
+    if (financeBudgetPromise) return financeBudgetPromise;
+    const context = financeReadContext();
+    const version = financeLoadVersion;
+    financeBudgetError = "";
+    const task = (async () => {
+      const records = await loadFinanceBudgetRecords(context,financeYear);
+      context.ensure();
+      const nextRows = rowsFromFinanceRecords(records);
+      const nextUnbudgeted = financeUnbudgetedExpenseRows(nextRows,financeCoreMovements,financeYear,fiscalYearStartMonth);
+      rows = nextRows; unbudgetedExpenseRows = nextUnbudgeted; budgetReady = true;
+    })().catch(error => {
+      if (context.valid()) financeBudgetError = String(error?.message || "No se pudo consultar el presupuesto.");
+      throw error;
+    }).finally(() => { if (version===financeLoadVersion) financeBudgetPromise=null; });
+    financeBudgetPromise=task;
+    return task;
+  };
+
   const syncFinanceFromSupabase = async () => {
+    const context = financeReadContext();
+    context.ensure();
     currentUser = currentProfile.full_name || localStorage.getItem(currentUserKey) || "Usuario";
     const museumRows = await supabaseGet(`/rest/v1/museums?select=${reportCenterEnabled ? "name,fiscal_year_start_month" : "fiscal_year_start_month"}&id=eq.${encodeURIComponent(currentProfile.museum_id)}&limit=1`);
     if (reportCenterEnabled) reportMuseumName = museumRows[0]?.name || "Museo activo";
@@ -5270,43 +5337,14 @@ function bindFinanceModule() {
     financeYear = financeFiscalYearFromDate(puertoRicoToday(), fiscalYearStartMonth);
     financeMonths = financeMonthsFor(fiscalYearStartMonth);
     setSyncStatus("checking", "Leyendo Supabase", `Usuario: ${currentUser}`);
-    const records = [];
-    let pageSize = 64;
-    let cursor = "";
-    for (;;) {
-      let page;
-      try {
-        page = await supabaseGet(`/rest/v1/finance_records?select=id,month,year,amount,budget_line_id,finance_budget_lines(record_type,category,name,sort_order,counts_in_operating_balance)&museum_id=eq.${encodeURIComponent(currentProfile.museum_id)}&year=eq.${financeYear}&order=id.asc&limit=${pageSize}${cursor}`);
-      } catch (error) {
-        if (pageSize <= 8 || !/statement timeout/i.test(error.message || "")) throw error;
-        pageSize /= 2;
-        continue;
-      }
-      records.push(...page.map((record) => {
-        const line = record.finance_budget_lines;
-        if (!line || !line.name || !line.category || !line.record_type || typeof line.counts_in_operating_balance !== "boolean") {
-          throw new Error("Hay una celda presupuestaria sin renglón canónico.");
-        }
-        return {
-          id: record.id,
-          month: record.month,
-          year: record.year,
-          amount: record.amount,
-          budget_line_id: record.budget_line_id,
-          record_type: line.record_type,
-          category: line.category,
-          concept: line.name,
-          sort_order: line.sort_order,
-          counts_in_operating_balance: line.counts_in_operating_balance
-        };
-      }));
-      if (page.length < pageSize) break;
-      cursor = "&id=gt." + encodeURIComponent(page[page.length - 1].id);
-    }
-    rows = rowsFromFinanceRecords(records);
+    context.ensure();
+    const records = reportCenterEnabled ? null : await loadFinanceBudgetRecords(context,financeYear);
+    if (records) rows = rowsFromFinanceRecords(records);
     const movementRows = [];
     for (let offset = 0; ; offset += 1000) {
-      const page = await fetchActiveFinanceMovements(currentProfile.museum_id, offset);
+      context.ensure();
+      const page = await fetchActiveFinanceMovements(context.museum, offset);
+      context.ensure();
       movementRows.push(...page.map((movement) => {
         const line = movement.finance_budget_lines;
         if (!line || !line.record_type || typeof line.counts_in_operating_balance !== "boolean") {
@@ -5327,23 +5365,28 @@ function bindFinanceModule() {
       }));
       if (page.length < 1000) break;
     }
+    context.ensure();
     const reconciledCheckMovements = await fetchFinanceReconciledCheckMovements();
+    context.ensure();
     if (!Array.isArray(reconciledCheckMovements)) {
       throw new Error("No se pudo validar la conciliación de cheques y facturas.");
     }
     const accountingMovements = financeApplyReconciledCheckMovements(movementRows, reconciledCheckMovements);
     realMovements = financeRealFromMovements(accountingMovements, financeYear, fiscalYearStartMonth);
-    if (reportCenterEnabled) reportMovements = accountingMovements;
-    unbudgetedExpenseRows = financeUnbudgetedExpenseRows(rows, movementRows, financeYear, fiscalYearStartMonth);
+    if (reportCenterEnabled) {
+      reportMovements = accountingMovements;
+      financeCoreMovements = movementRows;
+    } else unbudgetedExpenseRows = financeUnbudgetedExpenseRows(rows, movementRows, financeYear, fiscalYearStartMonth);
     // Payroll is an independent, expensive module. Never block access to
     // Finance/Invoices/Checks because a payroll report exceeds statement_timeout.
     payrollRealMonths = Array(12).fill(null);
     payrollRequested = false;
     payrollLoading = false;
     payrollLoadError = "";
-    await loadAudit();
+    if (!reportCenterEnabled) await loadAudit();
+    context.ensure();
     const notice = document.querySelector("[data-finance-message]");
-    if(notice)notice.textContent = records.length ? "Los importes provienen de registros guardados. La nómina real no modifica el presupuesto ni ejecuta pagos." : "No hay registros financieros para este período. No se han creado datos ni aplicado valores predeterminados.";
+    if(notice)notice.textContent = reportCenterEnabled ? "Resumen de movimientos documentados. Presupuesto y auditoría se consultan por separado; la nómina acumulada no equivale a pagos." : records.length ? "Los importes provienen de registros guardados. La nómina real no modifica el presupuesto ni ejecuta pagos." : "No hay registros financieros para este período. No se han creado datos ni aplicado valores predeterminados.";
     setSyncStatus("connected", "Conectado a Supabase", `Datos cargados · ${syncTime()} · ${currentUser}`);
     return true;
   };
@@ -5404,6 +5447,32 @@ function bindFinanceModule() {
 
   const renderSummary = () => {
     if (summary) summary.innerHTML = "";
+  };
+  // Use the existing monthly accounting function; no change to payroll or reconciliation.
+  const renderDocumentedSummary = () => {
+    const index = financeMovementMonthIndex(puertoRicoToday(),financeYear,fiscalYearStartMonth);
+    const partial = financeRealThroughMonth(realMovements,index);
+    const elapsed = payrollRealMonths.slice(0,index+1);
+    const complete = elapsed.every(v=>v!==null && Number.isFinite(v));
+    const allowed = hasPermission("compensation.read") && hasPermission("attendance.history.read");
+    const payroll = allowed && complete ? elapsed.reduce((n,v)=>n+Math.round(v*100),0)/100 : null;
+    const combined = payroll===null ? null : financeTotals(elapsed.map((v,i)=>{
+      const month=financeMonthReal(realMovements,v,i);
+      return [{type:"income",values:[month.income]},{type:"expense",values:[month.expense]}];
+    }).flat());
+    const first=financePeriodDate(financeYear,0,fiscalYearStartMonth);
+    const label=first+" – "+puertoRicoToday();
+    return `<p class="page-kicker">Resumen</p><h3>Balance neto operacional</h3>
+      <p>${safeHtml(label)} · Movimientos registrados; no representa saldo bancario.</p>
+      <div class="table-wrap"><table class="data-table finance-table"><thead><tr><th>Concepto</th><th>Importe (USD)</th></tr></thead><tbody>
+      <tr><td>Ingresos registrados</td><td>${money(partial.income)}</td></tr>
+      <tr><td>Gastos documentados</td><td>${money(partial.expense)}</td></tr>
+      <tr><td>Nómina acumulada (cálculo vigente; no pagos)</td><td>${payroll===null?"—":money(payroll)}</td></tr>
+      <tr><td><strong>Balance parcial sin nómina</strong></td><td><strong>${money(partial.net)}</strong></td></tr>
+      <tr><td><strong>Balance neto con nómina</strong></td><td><strong>${combined===null?"—":money(combined.net)}</strong></td></tr>
+      </tbody></table></div>
+      <p class="field-hint">El presupuesto, la bitácora y los cheques de nómina no se suman como transacciones adicionales.</p>
+      ${payroll===null?`<p class="form-message">${!allowed?"La nómina requiere permisos adicionales.":payrollLoadError?safeHtml(payrollLoadError):"Nómina pendiente de consolidación; el balance parcial ya está disponible."}</p>`:""}`;
   };
 
   const renderNetSummary = () => renderFinanceNetRegion(totals(), realSummary()) +
@@ -5497,37 +5566,56 @@ function bindFinanceModule() {
     try {
       // One request at a time prevents the former 12-way concurrent
       // payroll_actual calls from overwhelming the database.
-      for (let index = 0; index < 12; index += 1) {
+      const context = financeReadContext();
+      const limit = reportCenterEnabled ? financeMovementMonthIndex(puertoRicoToday(),financeYear,fiscalYearStartMonth)+1 : 12;
+      for (let index = 0; index < limit; index += 1) {
+        context.ensure();
         const periodStart = financePeriodDate(financeYear, index, fiscalYearStartMonth);
         const [year, month] = periodStart.split("-").map(Number);
         const range = payrollMonthRange(year, month, "month");
         try {
           const response = await supabasePost("/rest/v1/rpc/payroll_actual",
             { p_from: range.from, p_to: range.to });
+          context.ensure();
+          if (reportCenterEnabled && (!Array.isArray(response?.employees) || response.employees.some(p=>p.actual_amount===null||p.actual_amount===undefined||!Number.isFinite(Number(p.actual_amount))))) throw Error("Nómina incompleta.");
           payrollRealMonths[index] = payrollActualTotal(response);
         } catch (error) {
           payrollLoadError = "El cálculo de nómina superó el tiempo disponible. Los importes pendientes se muestran como no disponibles; no se han modificado datos.";
           break; // fail without starting 11 more expensive payroll queries
         }
-        if (activeTab === "gastos") renderPanel();
+        if (activeTab === "gastos" || (reportCenterEnabled && activeTab === "resumen")) renderPanel();
       }
+    } catch(error) {
+      payrollLoadError = "Nómina no disponible; no se presenta un balance consolidado.";
     } finally {
       payrollLoading = false;
-      if (activeTab === "gastos") renderPanel();
+      if (isSensitiveModuleUnlocked("finance") && !module.hidden && (activeTab === "gastos" || (reportCenterEnabled && activeTab === "resumen"))) renderPanel();
     }
   };
 
   const renderPanel = () => {
-    if (reportCenterEnabled && budgetReady) {
+    if (reportCenterEnabled) {
       const oldExports = module.querySelector("[data-finance-exports]");
-      if (oldExports) oldExports.hidden = activeTab === "reportes" || !canExport();
+      if (oldExports) oldExports.hidden = !budgetReady || !["ingresos","configuracion"].includes(activeTab) || !canExport();
     }
     if (budgetReady) renderSummary();
     if (activeTab !== "facturas" && typeof cancelFinanceDocuments === "function") cancelFinanceDocuments();
     if (typeof cancelFinanceDetail === "function") cancelFinanceDetail();
     if (activeTab !== "cheques" && typeof cancelFinanceChecks === "function") cancelFinanceChecks();
-    if (!budgetReady && !independentTab()) {
+    if (!(reportCenterEnabled ? financeCoreReady : budgetReady) && !independentTab()) {
       panel.replaceChildren();
+      return;
+    }
+    if (reportCenterEnabled && !budgetReady && ["ingresos","gastos","reportes"].includes(activeTab)) {
+      if (financeBudgetError) {
+        panel.innerHTML = `<p class="form-message error">${safeHtml(financeBudgetError)}</p><button class="button secondary" type="button" data-finance-budget-retry>Reintentar consulta</button>`;
+        panel.querySelector("[data-finance-budget-retry]")?.addEventListener("click",()=>{financeBudgetError="";renderPanel();});
+      } else {
+        const selected=activeTab;
+        const context=financeReadContext();
+        panel.innerHTML='<p role="status">Consultando presupuesto autorizado…</p>';
+        void ensureFinanceBudget().then(()=>{if(context.valid()&&activeTab===selected)renderPanel();}).catch(()=>{if(context.valid()&&activeTab===selected)renderPanel();});
+      }
       return;
     }
     if (activeTab === "facturas") {
@@ -5538,14 +5626,17 @@ function bindFinanceModule() {
       renderFinanceChecks({ canWrite: canWrite() });
       return;
     }
-    if (activeTab === "resumen") panel.innerHTML = renderNetSummary();
-    if (activeTab === "global") panel.innerHTML = renderFinanceGlobal(globalSummary());
-    if (activeTab === "ingresos") panel.innerHTML = renderFinanceTable("Ingresos", (row) => row.type === "income");
+    if (activeTab === "resumen") {
+      panel.innerHTML = reportCenterEnabled ? renderDocumentedSummary() : renderNetSummary();
+      if (reportCenterEnabled && !payrollRequested && hasPermission("compensation.read") && hasPermission("attendance.history.read")) void loadPayrollForExpenses();
+    }
+    if (activeTab === "global") panel.innerHTML = renderFinanceGlobal(globalSummary()) + (reportCenterEnabled ? '<p class="field-hint">Movimientos documentados, sin cálculo de nómina acumulada. Consulte Resumen para el balance con nómina.</p>' : "");
+    if (activeTab === "ingresos") panel.innerHTML = (reportCenterEnabled ? '<p class="field-hint">Ingresos documentados: '+money(realMovements.income)+'. Los campos siguientes son presupuesto; no registran cobros ni aportaciones recibidas.</p>' : "") + renderFinanceTable(reportCenterEnabled?"Presupuesto de ingresos":"Ingresos", (row) => row.type === "income");
     if (activeTab === "gastos") {
       panel.innerHTML = renderExpenseSummaryTable() +
         (payrollLoadError ? `<p class="form-message error">${safeHtml(payrollLoadError)}</p>`
           : payrollLoading ? '<p class="form-message">Calculando nómina por mes, sin bloquear Finanzas…</p>' : "");
-      if (!payrollRequested) void loadPayrollForExpenses();
+      if (!payrollRequested && (!reportCenterEnabled || (hasPermission("compensation.read") && hasPermission("attendance.history.read")))) void loadPayrollForExpenses();
       panel.querySelector("[data-finance-expense-detail]")?.addEventListener("click", () =>
         renderFinanceDetail(panel, currentProfile.museum_id, financeYear, fiscalYearStartMonth, financeMonths, renderPanel)
       );
@@ -5909,12 +6000,16 @@ function bindFinanceModule() {
       if (pendingLoad) return;
       pendingLoad = true;
       let verified = false;
+      financeLoadVersion++;
+      financeCoreReady = false;
+      financeBudgetPromise = null;
+      financeBudgetError = "";
       budgetReady = false;
       loaded.hidden = true;
       exports.hidden = true;
       loading.hidden = false;
       retry.hidden = true;
-      status.textContent = "Cargando resumen anual…";
+      status.textContent = reportCenterEnabled ? "Consultando movimientos documentados…" : "Cargando resumen anual…";
       try {
         if (!hasAccess()) throw new Error("Confirme su acceso para continuar.");
         await refreshCurrentPermissions();
@@ -5925,8 +6020,9 @@ function bindFinanceModule() {
         renderPanel();
         await syncFinanceFromSupabase();
         if (!hasAccess()) throw new Error("Confirme su acceso para continuar.");
-        budgetReady = true;
-        exports.hidden = !canExport();
+        financeCoreReady = true;
+        budgetReady = !reportCenterEnabled;
+        exports.hidden = reportCenterEnabled || !canExport();
         loading.hidden = true;
         if (!independentTab()) renderPanel();
       } catch (error) {
