@@ -40,6 +40,7 @@ function financeReportsMount(panel, ctx) {
   const cells = (arr, keys) => arr.map(a=>keys.map(k=>a[k]));
   const sum = (arr, key) => arr.some(a=>number(a[key])===null) ? null : arr.reduce((s,a)=>s+Math.round(number(a[key])*100),0)/100;
   const array = x => { if(!Array.isArray(x)) throw Error("La fuente no devolvió una lista válida."); return x; };
+  const payrollComplete = people => people.every(p=>number(p.actual_amount)!==null&&!["SIN TARIFA","PENDIENTE DE CORRECCIÓN","PERIODO PARCIAL"].includes(p.state));
   const make = (tag, content, cls) => {const e=document.createElement(tag);if(content!==undefined)e.textContent=content;if(cls)e.className=cls;return e;};
   const root=make("section");root.dataset.financeReportCenter="";panel.replaceChildren(root);
   const head=make("div");head.append(make("p","Reportes","page-kicker"),make("h3","Centro de Reportes Financieros"),make("p","Consulta de solo lectura. Seleccione un reporte y sus parámetros."));
@@ -158,7 +159,7 @@ function financeReportsMount(panel, ctx) {
         report.headers=["Empleado","Posición","Minutos trabajados","Minutos sobre límite","Nómina acumulada (USD)","Estado"];
         report.rows=cells(people,["name","position","worked_minutes","over_limit_minutes","actual_amount","state"]);report.money=[4];
         report.note="Resultado de payroll_actual. No representa pagos ni crea nómina. Se preservan los estados de origen.";
-        report.summary=people.length?"Total de nómina acumulada: "+money(people.some(p=>number(p.actual_amount)===null)?null:ctx.payrollTotal(data)):"";
+        report.summary=people.length?(payrollComplete(people)?"Total calculado: "+money(ctx.payrollTotal(data)):"Total no consolidado: existen importes faltantes o incidencias de nómina."):"";
       }else if(selected==="attendance"){
         const data=await ctx.attendance(from,to), people=array(data?.employees);
         report.headers=["Empleado","Fecha","Entrada","Salida almuerzo","Regreso almuerzo","Salida","Minutos regulares","Minutos adicionales aprobados","Estado","Corregida","Excluida"];
@@ -192,16 +193,17 @@ function financeReportsMount(panel, ctx) {
           if(allowedPayroll && month<=ctx.today().slice(0,7)){
             const p=await ctx.payroll(month+"-01",lastDay(month));
             const people=array(p?.employees);
-            if(people.every(v=>number(v.actual_amount)!==null)) {
+            if(payrollComplete(people)) {
               actual=ctx.monthReal(real,ctx.payrollTotal(p),i);
               report.requiresPayroll=true;
             }
           }
-          report.headers=["Concepto","Presupuesto registrado (USD)","Real operacional (USD)"];
-          report.rows=[["Ingresos",hasIncome?bt.income:null,real.monthIncome(i)],["Gastos (incluye nómina real si disponible)",hasExpense?bt.expense:null,actual?.expense??null],["Balance neto",hasIncome&&hasExpense?bt.net:null,actual?.net??null],["Movimientos de gasto sin nómina calculada",null,real.monthExpense(i)]];
+          report.headers=["Concepto","Presupuesto registrado (USD)","Movimientos y cálculo operacional (USD)"];
+          report.rows=[["Ingresos",hasIncome?bt.income:null,real.monthIncome(i)],["Gastos (incluye nómina real si disponible)",hasExpense?bt.expense:null,actual?.expense??null],["Balance provisional",hasIncome&&hasExpense?bt.net:null,actual?.net??null],["Movimientos de gasto sin nómina calculada",null,real.monthExpense(i)]];
           report.money=[1,2];
           report.note="Los totales presupuestarios usan las celdas registradas y la fórmula existente. El total real de gastos y el balance requieren nómina autorizada y disponible. No es saldo bancario. No se suman facturas y cheques por separado.";
           if(cutoff&&month===cutoff.slice(0,7))report.note+=" Inicio de movimientos contables: "+cutoff+". La nómina conserva la consulta mensual vigente; su correspondencia con el inicio contable requiere revisión."
+          if(month===ctx.today().slice(0,7))report.note+=" Mes en curso: la nómina mensual puede incluir salarios de todo el mes; no es un devengo exacto al día.";
           if(missing)report.note+=" Celdas sin importe en el mes: "+missing+". Los subtotales reflejan únicamente importes registrados.";
           if(selected==="execution")report.note+=" Comparación mensual; no se altera el presupuesto.";
         }
