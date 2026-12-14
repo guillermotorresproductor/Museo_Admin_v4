@@ -39,7 +39,7 @@ function financeReportsMount(panel, ctx) {
   const make = (tag, content, cls) => {const e=document.createElement(tag);if(content!==undefined)e.textContent=content;if(cls)e.className=cls;return e;};
   const root=make("section");root.dataset.financeReportCenter="";panel.replaceChildren(root);
   const head=make("div");head.append(make("p","Reportes","page-kicker"),make("h3","Centro de Reportes Financieros"),make("p","Consulta de solo lectura. Seleccione un reporte y sus parámetros."));
-  if(cutoff) head.append(make("p","Inicio contable autorizado: "+cutoff+". Las cantidades históricas de prueba no son movimientos contables."));
+  if(cutoff) { head.append(make("p","Inicio contable autorizado: "+cutoff+". Las cantidades históricas de prueba no son movimientos contables.")); if(!ctx.canReadHistory?.()) head.append(make("p","El archivo histórico y la revisión documental requieren los permisos de auditoría existentes.")); }
   root.append(head);
   const choices=make("div",undefined,"finance-config-grid");root.append(choices);
   const form=make("form",undefined,"form-grid");root.append(form);
@@ -185,8 +185,7 @@ function financeReportsMount(panel, ctx) {
           const allowedPayroll=ctx.permission("compensation.read")&&ctx.permission("attendance.history.read");
           let actual=null;
           if(allowedPayroll && month<=ctx.today().slice(0,7)){
-            const start=cutoff&&month===cutoff.slice(0,7)?cutoff:month+"-01";
-            const p=await ctx.payroll(start,lastDay(month));
+            const p=await ctx.payroll(month+"-01",lastDay(month));
             const people=array(p?.employees);
             if(people.every(v=>number(v.actual_amount)!==null)) {
               actual=ctx.monthReal(real,ctx.payrollTotal(p),i);
@@ -197,7 +196,7 @@ function financeReportsMount(panel, ctx) {
           report.rows=[["Ingresos",hasIncome?bt.income:null,real.monthIncome(i)],["Gastos (incluye nómina real si disponible)",hasExpense?bt.expense:null,actual?.expense??null],["Balance neto",hasIncome&&hasExpense?bt.net:null,actual?.net??null],["Movimientos de gasto sin nómina calculada",null,real.monthExpense(i)]];
           report.money=[1,2];
           report.note="Los totales presupuestarios usan las celdas registradas y la fórmula existente. El total real de gastos y el balance requieren nómina autorizada y disponible. No es saldo bancario. No se suman facturas y cheques por separado.";
-          if(cutoff&&month===cutoff.slice(0,7))report.note+=" Período de operación desde "+cutoff+"; la nómina se consulta desde esa fecha.";
+          if(cutoff&&month===cutoff.slice(0,7))report.note+=" Inicio de movimientos contables: "+cutoff+". La nómina conserva la consulta mensual vigente; su correspondencia con el inicio contable requiere revisión."
           if(missing)report.note+=" Celdas sin importe en el mes: "+missing+". Los subtotales reflejan únicamente importes registrados.";
           if(selected==="execution")report.note+=" Comparación mensual; no se altera el presupuesto.";
         }
