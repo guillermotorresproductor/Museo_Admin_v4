@@ -5156,6 +5156,10 @@ function bindFinanceModule() {
   if (module.dataset.financeBackend === "instituva-budget-preview") return bindFinanceBudgetPreview();
   const canWrite = () => hasPermission("finance.write");
   const canExport = () => hasPermission("finance.export");
+  // GOV-FIN-REPORTS-001: staging only until independent production authorization.
+  const reportCenterEnabled = museoEnvironment.name === "staging" && typeof financeReportsMount === "function";
+  let reportMovements = [];
+  let reportMuseumName = "";
 
   const loginForm = document.querySelector("[data-finance-login]");
   const loginMessage = document.querySelector("[data-finance-login-message]");
@@ -5260,7 +5264,8 @@ function bindFinanceModule() {
 
   const syncFinanceFromSupabase = async () => {
     currentUser = currentProfile.full_name || localStorage.getItem(currentUserKey) || "Usuario";
-    const museumRows = await supabaseGet(`/rest/v1/museums?select=fiscal_year_start_month&id=eq.${encodeURIComponent(currentProfile.museum_id)}&limit=1`);
+    const museumRows = await supabaseGet(`/rest/v1/museums?select=${reportCenterEnabled ? "name,fiscal_year_start_month" : "fiscal_year_start_month"}&id=eq.${encodeURIComponent(currentProfile.museum_id)}&limit=1`);
+    if (reportCenterEnabled) reportMuseumName = museumRows[0]?.name || "Museo activo";
     fiscalYearStartMonth = Number(museumRows[0]?.fiscal_year_start_month);
     financeYear = financeFiscalYearFromDate(puertoRicoToday(), fiscalYearStartMonth);
     financeMonths = financeMonthsFor(fiscalYearStartMonth);
@@ -5328,6 +5333,7 @@ function bindFinanceModule() {
     }
     const accountingMovements = financeApplyReconciledCheckMovements(movementRows, reconciledCheckMovements);
     realMovements = financeRealFromMovements(accountingMovements, financeYear, fiscalYearStartMonth);
+    if (reportCenterEnabled) reportMovements = accountingMovements;
     unbudgetedExpenseRows = financeUnbudgetedExpenseRows(rows, movementRows, financeYear, fiscalYearStartMonth);
     // Payroll is an independent, expensive module. Never block access to
     // Finance/Invoices/Checks because a payroll report exceeds statement_timeout.
@@ -5512,6 +5518,10 @@ function bindFinanceModule() {
   };
 
   const renderPanel = () => {
+    if (reportCenterEnabled && budgetReady) {
+      const oldExports = module.querySelector("[data-finance-exports]");
+      if (oldExports) oldExports.hidden = activeTab === "reportes" || !canExport();
+    }
     if (budgetReady) renderSummary();
     if (activeTab !== "facturas" && typeof cancelFinanceDocuments === "function") cancelFinanceDocuments();
     if (typeof cancelFinanceDetail === "function") cancelFinanceDetail();
@@ -5572,7 +5582,51 @@ function bindFinanceModule() {
       bindFinanceAdditionalTimeReview();
       return;
     }
-    if (activeTab === "reportes") panel.innerHTML = renderReports();
+    if (activeTab === "reportes") {
+      if (!reportCenterEnabled) { panel.innerHTML = renderReports(); return; }
+      const museum = currentProfile.museum_id;
+      const actor = getSupabaseSession()?.user?.id;
+      const access = () => Boolean(actor && currentProfile?.museum_id === museum &&
+        getSupabaseSession()?.user?.id === actor && isSensitiveModuleUnlocked("finance") &&
+        hasPermission("finance.read") && !module.hidden && activeTab === "reportes");
+      const revalidate = async () => {
+        if (!access()) throw Error("Acceso financiero no autorizado.");
+        await refreshCurrentPermissions();
+        const profile = await fetchSupabaseProfile();
+        if (!access() || profile?.museum_id !== museum) throw Error("El museo o los permisos cambiaron.");
+      };
+      const months = () => financeMonths.map((_, i) => financePeriodDate(financeYear,i,fiscalYearStartMonth).slice(0,7));
+      // Same invoice fields and statuses, with museum/date scope and keyset pagination.
+      const invoices = async (from, to) => {
+        const docs = [];
+        let cursor = "";
+        for (;;) {
+          if (!access()) throw Error("Acceso financiero no autorizado.");
+          const page = await supabaseGet(`/rest/v1/finance_documents?select=id,status,invoice_date,invoice_number,vendor_name,description,total&museum_id=eq.${encodeURIComponent(museum)}&status=in.(pending_review,confirmed)&invoice_date=gte.${encodeURIComponent(from)}&invoice_date=lte.${encodeURIComponent(to)}&order=id.asc&limit=100${cursor}`);
+          if (!Array.isArray(page)) throw Error("Respuesta de facturas inválida.");
+          docs.push(...page);
+          if (page.length < 100) break;
+          const next = "&id=gt." + encodeURIComponent(page[page.length - 1].id);
+          if (next === cursor || !page[page.length - 1].id) throw Error("Paginación de facturas incompleta.");
+          cursor = next;
+        }
+        return [docs.filter(d=>d.status==="pending_review"),docs.filter(d=>d.status==="confirmed")];
+      };
+      financeReportsMount(panel, {
+        access, revalidate, permission:hasPermission, today:puertoRicoToday, year:()=>financeYear,
+        museumName:()=>reportMuseumName, months,
+        inFiscalRange:(from,to)=>months().includes(from.slice(0,7))&&months().includes(to.slice(0,7)),
+        categories:k=>[...new Set(reportMovements.filter(m=>m.record_type===(k==="income"?"income":"expense")).map(m=>m.category))].filter(Boolean).sort(),
+        movements:()=>reportMovements, budget:()=>rows, real:()=>realMovements,
+        totals:financeTotals, monthReal:financeMonthReal, payrollTotal:payrollActualTotal,
+        invoices, checks:()=>supabasePost("/rest/v1/rpc/list_finance_checks",{}),
+        checkRows:financeCheckReportRows, checkType:financeCheckTypeLabel,
+        payroll:(from,to)=>supabasePost("/rest/v1/rpc/payroll_actual",{p_from:from,p_to:to}),
+        attendance:(from,to)=>fetchAttendanceHistory(from,to,false),
+        audit:year=>supabasePost("/rest/v1/rpc/finance_audit_history",{p_year:year})
+      });
+      return;
+    }
     if (activeTab === "configuracion") panel.innerHTML = renderConfiguration();
   };
 
