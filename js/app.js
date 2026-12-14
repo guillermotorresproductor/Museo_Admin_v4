@@ -5267,6 +5267,8 @@ function bindFinanceModule() {
 
   };
 
+  const isMMPRAccountingMuseum = museum => (museoEnvironment.name === "staging" && museum === "00000000-0000-0000-0000-000000000001") ||
+    (museoEnvironment.name === "production" && museum === "a1f597f7-44a2-44b2-9214-93364c2a12ff");
   const financeReadContext = () => {
     const version = financeLoadVersion;
     const museum = currentProfile?.museum_id;
@@ -5452,7 +5454,7 @@ function bindFinanceModule() {
   const renderDocumentedSummary = () => {
     const index = financeMovementMonthIndex(puertoRicoToday(),financeYear,fiscalYearStartMonth);
     const today=puertoRicoToday();
-    const isMMPR=museoEnvironment.name==="staging"&&currentProfile?.museum_id==="00000000-0000-0000-0000-000000000001";
+    const isMMPR=isMMPRAccountingMuseum(currentProfile?.museum_id);
     const first=financePeriodDate(financeYear,0,fiscalYearStartMonth);
     const start=isMMPR&&first<"2026-09-15"?"2026-09-15":first;
     const preStart=reportMovements.some(m=>!m.voided_at&&m.counts_in_operating_balance!==false&&m.occurred_on>=first&&m.occurred_on<start);
@@ -5477,7 +5479,7 @@ function bindFinanceModule() {
       <tr><td><strong>Balance parcial sin nómina</strong></td><td><strong>${money(partial.net)}</strong></td></tr>
       <tr><td><strong>Balance neto con nómina</strong></td><td><strong>${combined===null?"—":money(combined.net)}</strong></td></tr>
       </tbody></table></div>
-      <p class="field-hint">El presupuesto, la bitácora y los cheques de nómina no se suman como transacciones adicionales.</p>
+      <p class="field-hint">El presupuesto, la bitácora y los cheques de nómina no se suman como transacciones adicionales. La nómina conserva los períodos mensuales del cálculo vigente; no certifica desembolsos ni un cierre contable.</p>
       ${payroll===null?`<p class="form-message">${!allowed?"La nómina requiere permisos adicionales.":payrollLoadError?safeHtml(payrollLoadError):"Nómina pendiente de consolidación; el balance parcial ya está disponible."}</p>`:""}`;
   };
 
@@ -5694,8 +5696,7 @@ function bindFinanceModule() {
         if (!access() || profile?.museum_id !== museum) throw Error("El museo o los permisos cambiaron.");
       };
       // GOV-FIN-002: institution-specific rule, never a global INSTITUVA default.
-      const historicalMuseum = (museoEnvironment.name === "staging" && museum === "00000000-0000-0000-0000-000000000001") ||
-        (museoEnvironment.name === "production" && museum === "a1f597f7-44a2-44b2-9214-93364c2a12ff");
+      const historicalMuseum = isMMPRAccountingMuseum(museum);
       const accountingStart = historicalMuseum ? "2026-09-15" : null;
       // Preserve existing database policies. No new grants or security-definer endpoints.
       const canReadHistory = () => Boolean(accountingStart && access() &&
