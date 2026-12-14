@@ -31,7 +31,9 @@ const museoHostEnvironments = Object.freeze({
   "mmdpr.org": "production",
   "www.mmdpr.org": "production",
   "demo.instituva.com": "staging",
-  "feat-instituva-ai-agent-v2-r.instituva-app.pages.dev": "staging"
+  "feat-instituva-ai-agent-v2-r.instituva-app.pages.dev": "staging",
+  // Pages alias of feat/finance-reports-readonly-20261214, same 28-character rule as the host above.
+  "feat-finance-reports-readonl.instituva-app.pages.dev": "staging"
 });
 
 function lockedMuseoEnvironment(host = window.location.hostname) {
@@ -57,6 +59,20 @@ if (hostEnvironment) {
 
 const museoEnvironmentName = hostEnvironment || sessionStorage.getItem("museo-admin-environment") || "production";
 const museoEnvironment = museoEnvironments[museoEnvironmentName] || museoEnvironments.production;
+const financeReportsPreviewHost = "feat-finance-reports-readonl.instituva-app.pages.dev";
+if (window.location.hostname === financeReportsPreviewHost) {
+  if (museoEnvironment.supabaseUrl !== "https://lonpdmxdvbxuagqxztig.supabase.co") {
+    throw new Error("Vista previa de Finanzas bloqueada: el proyecto de destino no es staging.");
+  }
+  const nativeFetch = window.fetch.bind(window);
+  window.fetch = (input, init) => {
+    const url = typeof input === "string" ? input : (input && input.url) || "";
+    if (String(url).includes("kfokfjngozgcwjpzxcsu")) {
+      return Promise.reject(new Error("Solicitud a producción bloqueada desde la vista previa de Finanzas."));
+    }
+    return nativeFetch(input, init);
+  };
+}
 const instituvaAiUiEnabled = museoEnvironment.aiAssistantUiEnabled === true;
 
 const institutionalDataQuery = new URLSearchParams(window.location.search).get("institutionalData");

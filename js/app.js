@@ -5149,6 +5149,14 @@ function renderFinanceNetRegion(data, real) {
   `;
 }
 
+// GOV-FIN-REPORTS-001. Production stays off until a later authorization adds only the MMDPR id.
+const financeReportProductionMuseums = Object.freeze([]);
+function financeReportsActiveFor(museumId) {
+  if (typeof financeReportsMount !== "function") return false;
+  if (museoEnvironment.name === "staging") return true;
+  return museoEnvironment.name === "production" && financeReportProductionMuseums.includes(museumId);
+}
+
 function bindFinanceModule() {
   const module = document.querySelector("[data-finance-module]");
   const gate = document.querySelector("[data-finance-gate]");
@@ -5156,8 +5164,8 @@ function bindFinanceModule() {
   if (module.dataset.financeBackend === "instituva-budget-preview") return bindFinanceBudgetPreview();
   const canWrite = () => hasPermission("finance.write");
   const canExport = () => hasPermission("finance.export");
-  // GOV-FIN-REPORTS-001: staging only until independent production authorization.
-  const reportCenterEnabled = museoEnvironment.name === "staging" && typeof financeReportsMount === "function";
+  // GOV-FIN-REPORTS-001: staging preview, or a production museum named in the empty allowlist above.
+  let reportCenterEnabled = financeReportsActiveFor(null);
   let reportMovements = [];
   let reportMuseumName = "";
 
@@ -5264,7 +5272,7 @@ function bindFinanceModule() {
       setSyncStatus("error", "Acceso no autorizado", "Su usuario no tiene permisos financieros.");
       throw new Error("Su cuenta no tiene permiso para administrar Finanzas.");
     }
-
+    reportCenterEnabled = financeReportsActiveFor(currentProfile.museum_id);
   };
 
   const isMMPRAccountingMuseum = museum => (museoEnvironment.name === "staging" && museum === "00000000-0000-0000-0000-000000000001") ||
