@@ -5711,15 +5711,17 @@ function bindFinanceModule() {
       const canReadHistory = () => Boolean(accountingStart && access() &&
         (museoEnvironment.name === "staging" ? hasPermission("audit.read") : currentProfile?.role === "administrador"));
       const history = async () => {
+        // Same audit contract; staging predates the production actor column rename.
+        const actorColumn = museoEnvironment.name === "staging" ? "actor_user_id" : "user_id";
         if (!canReadHistory()) throw Error("La bitácora histórica requiere autorización de auditoría.");
         const result = [];
         let cursor = "";
         for (;;) {
           await revalidate();
           if (!canReadHistory()) throw Error("Autorización de auditoría no disponible.");
-          const page = await supabaseGet(`/rest/v1/audit_logs?select=id,record_id,user_id,action,created_at,old_value,new_value&museum_id=eq.${encodeURIComponent(museum)}&table_name=eq.finance_records&action=in.(update_finance_record,finance_clear_test_amounts,finance_budget_line_reclassify)&created_at=lt.2026-10-03T04%3A00%3A00Z&order=id.asc&limit=100${cursor}`);
-          if (!Array.isArray(page)) throw Error("Respuesta de auditoría inválida.");
-          result.push(...page);
+          const page = await supabaseGet(`/rest/v1/audit_logs?select=id,record_id,${actorColumn},action,created_at,old_value,new_value&museum_id=eq.${encodeURIComponent(museum)}&table_name=eq.finance_records&action=in.(update_finance_record,finance_clear_test_amounts,finance_budget_line_reclassify)&created_at=lt.2026-10-03T04%3A00%3A00Z&order=id.asc&limit=100${cursor}`);
+          if (!Array.isArray(page) || page.some(entry => !Object.prototype.hasOwnProperty.call(entry, actorColumn))) throw Error("Respuesta de auditoría inválida.");
+          result.push(...page.map(entry => ({...entry,user_id:entry[actorColumn]})));
           if (page.length < 100) break;
           const next = "&id=gt." + encodeURIComponent(page[page.length - 1].id);
           if (!page[page.length - 1].id || next === cursor) throw Error("Paginación histórica incompleta.");
