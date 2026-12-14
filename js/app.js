@@ -5728,7 +5728,22 @@ function bindFinanceModule() {
           cursor = next;
         }
         if (new Set(result.map(d=>d.id)).size !== result.length) throw Error("Historial duplicado; revise la consulta.");
-        return result.sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at)||String(a.id).localeCompare(String(b.id)));
+        // Optional display names only: use existing profile RLS and the same museum scope.
+        const actorIds=[...new Set(result.map(d=>d.user_id).filter(id=>typeof id==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)))];
+        const names=new Map();
+        for(let offset=0;offset<actorIds.length;offset+=50){
+          await revalidate();
+          if(!canReadHistory())throw Error("Autorización de auditoría no disponible.");
+          const batch=actorIds.slice(offset,offset+50);
+          try{
+            const profiles=await supabaseGet(`/rest/v1/profiles?select=id,full_name&museum_id=eq.${encodeURIComponent(museum)}&id=in.(${batch.map(encodeURIComponent).join(",")})`);
+            if(Array.isArray(profiles))for(const p of profiles)if(batch.includes(p.id)&&typeof p.full_name==="string"&&p.full_name.trim())names.set(p.id,p.full_name.trim());
+          }catch(error){ /* Unavailable names do not invalidate the original audit evidence. */ }
+          if(!canReadHistory())throw Error("Autorización de auditoría no disponible.");
+        }
+        await revalidate();
+        if(!canReadHistory())throw Error("Autorización de auditoría no disponible.");
+        return result.map(d=>({...d,actor_name:names.get(d.user_id)||null})).sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at)||String(a.id).localeCompare(String(b.id)));
       };
       const months = () => financeMonths.map((_, i) => financePeriodDate(financeYear,i,fiscalYearStartMonth).slice(0,7));
       // Same invoice fields and statuses, with museum/date scope and keyset pagination.
@@ -6018,6 +6033,8 @@ function bindFinanceModule() {
     const loadAfterUnlock = async () => {
       if (pendingLoad) return;
       pendingLoad = true;
+      const startedAt=performance.now();
+      delete module.dataset.financeCoreLoadMs;
       let verified = false;
       financeLoadVersion++;
       financeCoreReady = false;
@@ -6048,6 +6065,7 @@ function bindFinanceModule() {
         exports.hidden = reportCenterEnabled || !canExport();
         loading.hidden = true;
         if (!independentTab()) renderPanel();
+        if(reportCenterEnabled)module.dataset.financeCoreLoadMs=String(Math.round(performance.now()-startedAt));
       } catch (error) {
         if (!verified || !hasAccess() || /permission|permiso|jwt|session|sesión|unauthorized|forbidden|denied/i.test(error.message || "")) {
           sensitiveGate.showGate("Confirme su acceso para continuar.", { showForm: true, error: true });
