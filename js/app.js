@@ -5475,11 +5475,11 @@ function bindFinanceModule() {
       <div class="table-wrap"><table class="data-table finance-table"><thead><tr><th>Concepto</th><th>Importe (USD)</th></tr></thead><tbody>
       <tr><td>Ingresos registrados</td><td>${money(partial.income)}</td></tr>
       <tr><td>Gastos documentados</td><td>${money(partial.expense)}</td></tr>
-      <tr><td>Nómina acumulada (cálculo vigente; no pagos)</td><td>${payroll===null?"—":money(payroll)}</td></tr>
+      <tr><td>Nómina calculada por meses (no pagos)</td><td>${payroll===null?"—":money(payroll)}</td></tr>
       <tr><td><strong>Balance parcial sin nómina</strong></td><td><strong>${money(partial.net)}</strong></td></tr>
-      <tr><td><strong>Balance neto con nómina</strong></td><td><strong>${combined===null?"—":money(combined.net)}</strong></td></tr>
+      <tr><td><strong>Balance provisional con nómina calculada</strong></td><td><strong>${combined===null?"—":money(combined.net)}</strong></td></tr>
       </tbody></table></div>
-      <p class="field-hint">El presupuesto, la bitácora y los cheques de nómina no se suman como transacciones adicionales. La nómina conserva los períodos mensuales del cálculo vigente; no certifica desembolsos ni un cierre contable.</p>
+      <p class="field-hint">El presupuesto, la bitácora y los cheques de nómina no se suman como transacciones adicionales. La nómina utiliza meses completos según la función vigente, incluido el mes en curso; puede incorporar salarios mensuales completos y no equivale a un devengo exacto al día ni a desembolsos. ${isMMPR&&start!==first?"El mes inicial de nómina requiere verificar su correspondencia con el 15 de septiembre. ":""}No constituye un cierre contable.</p>
       ${payroll===null?`<p class="form-message">${!allowed?"La nómina requiere permisos adicionales.":payrollLoadError?safeHtml(payrollLoadError):"Nómina pendiente de consolidación; el balance parcial ya está disponible."}</p>`:""}`;
   };
 
@@ -5586,10 +5586,11 @@ function bindFinanceModule() {
             { p_from: range.from, p_to: range.to });
           context.ensure();
           if (reportCenterEnabled && (!Array.isArray(response?.employees) || response.employees.some(p=>p.actual_amount===null||p.actual_amount===undefined||!Number.isFinite(Number(p.actual_amount))))) throw Error("Nómina incompleta.");
+          if (reportCenterEnabled && response.employees.some(p=>["SIN TARIFA","PENDIENTE DE CORRECCIÓN","PERIODO PARCIAL"].includes(p.state))) throw Error("Nómina con incidencias pendientes de revisión.");
           payrollRealMonths[index] = payrollActualTotal(response);
         } catch (error) {
           if (!context.valid()) return;
-          payrollLoadError = "El cálculo de nómina superó el tiempo disponible. Los importes pendientes se muestran como no disponibles; no se han modificado datos.";
+          payrollLoadError = reportCenterEnabled ? "Nómina no consolidada: consulta fallida o incidencias pendientes de revisión. El balance parcial permanece disponible; no se han modificado datos." : "El cálculo de nómina superó el tiempo disponible. Los importes pendientes se muestran como no disponibles; no se han modificado datos.";
           break; // fail without starting 11 more expensive payroll queries
         }
         if (activeTab === "gastos" || (reportCenterEnabled && activeTab === "resumen")) renderPanel();
