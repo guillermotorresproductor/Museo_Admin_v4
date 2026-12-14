@@ -36,7 +36,8 @@ function financeReportsMount(panel, ctx) {
   let kind="summary", seq=0, current=null, busy=false, fields={}, activeChoice;
   const permitted = k=>ctx.access() && (k!=="payroll" || ctx.permission("compensation.read")&&ctx.permission("attendance.history.read")) && (k!=="attendance" || ctx.permission("attendance.history.read"));
   const alive=()=>root.isConnected && ctx.access();
-  const exportable=()=>alive() && current && permitted(current.kind) && ctx.permission("finance.export");
+  const payrollAllowed=()=>ctx.permission("compensation.read")&&ctx.permission("attendance.history.read");
+  const exportable=()=>alive() && current && permitted(current.kind) && (!current.requiresPayroll || payrollAllowed()) && ctx.permission("finance.export");
   const updateButtons=()=>{csvButton.disabled=printButton.disabled=!exportable();};
   function invalidate(){seq++;current=null;result.replaceChildren();status.textContent="";updateButtons();}
   function field(label,type,value,opts){
@@ -147,21 +148,30 @@ function financeReportsMount(panel, ctx) {
           report.rows=budget.map(r=>[r.type==="income"?"Ingreso":"Gasto",r.category,r.concept,number(r.values[i])]);report.money=[3];report.note="Solo celdas presupuestarias almacenadas. Un guion indica ausencia de importe; no es cero.";
         }else{
           const bt=ctx.totals(periodRows);
+          const hasIncome=periodRows.some(r=>r.type==="income"&&number(r.values[0])!==null);
+          const hasExpense=periodRows.some(r=>r.type==="expense"&&number(r.values[0])!==null);
+          const missing=periodRows.filter(r=>number(r.values[0])===null).length;
           const allowedPayroll=ctx.permission("compensation.read")&&ctx.permission("attendance.history.read");
           let actual=null;
-          if(allowedPayroll){
+          if(allowedPayroll && month<=ctx.today().slice(0,7)){
             const p=await ctx.payroll(month+"-01",lastDay(month));
             const people=array(p?.employees);
-            if(people.every(v=>number(v.actual_amount)!==null)) actual=ctx.monthReal(real,ctx.payrollTotal(p),i);
+            if(people.every(v=>number(v.actual_amount)!==null)) {
+              actual=ctx.monthReal(real,ctx.payrollTotal(p),i);
+              report.requiresPayroll=true;
+            }
           }
           report.headers=["Concepto","Presupuesto registrado (USD)","Real operacional (USD)"];
-          report.rows=[["Ingresos",bt.income,real.monthIncome(i)],["Gastos (incluye nómina real si disponible)",bt.expense,actual?.expense??null],["Balance neto",bt.net,actual?.net??null],["Movimientos de gasto sin nómina calculada",null,real.monthExpense(i)]];
+          report.rows=[["Ingresos",hasIncome?bt.income:null,real.monthIncome(i)],["Gastos (incluye nómina real si disponible)",hasExpense?bt.expense:null,actual?.expense??null],["Balance neto",hasIncome&&hasExpense?bt.net:null,actual?.net??null],["Movimientos de gasto sin nómina calculada",null,real.monthExpense(i)]];
           report.money=[1,2];
           report.note="Los totales presupuestarios usan las celdas registradas y la fórmula existente. El total real de gastos y el balance requieren nómina autorizada y disponible. No es saldo bancario. No se suman facturas y cheques por separado.";
+          if(missing)report.note+=" Celdas sin importe en el mes: "+missing+". Los subtotales reflejan únicamente importes registrados.";
           if(selected==="execution")report.note+=" Comparación mensual; no se altera el presupuesto.";
         }
       }
       if(!alive()||!permitted(selected)||id!==seq)return;
+      await ctx.revalidate();
+      if(!alive()||!permitted(selected)||id!==seq||(report.requiresPayroll&&!payrollAllowed()))return;
       current=report;table(report,result);status.textContent="Reporte generado con los parámetros seleccionados.";updateButtons();
     }catch(e){if(alive()&&id===seq)status.textContent="No se pudo generar el reporte. No se presentan totales parciales. "+String(e?.message||"Revise su sesión o conexión.");}
     finally{busy=false;if(root.isConnected){activeChoice.disabled=false;choices.querySelectorAll("button").forEach(b=>b.disabled=false);updateButtons();}}
@@ -191,7 +201,7 @@ function financeReportsMount(panel, ctx) {
         const style=doc.createElement("style");style.textContent="@page{size:letter landscape;margin:.5in}body{font:12px Arial;color:#111}table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid #bbb;padding:6px;text-align:left}thead{display:table-header-group}tr{break-inside:avoid}";doc.head.append(style);
         const page=make("main");page.append(make("h2",ctx.museumName()),make("p","INSTITUVA · "+prTime(new Date())));table(snapshot,page);doc.body.replaceChildren(doc.importNode(page,true));w.focus();w.print();
       }
-    }catch(e){if(w)w.close();if(alive())status.textContent="No se autorizó la exportación o no pudo completarse.";}
+    }catch(e){if(w)w.close();if(alive()){if(!exportable())invalidate();status.textContent="No se autorizó la exportación o no pudo completarse.";}}
   }
   form.addEventListener("submit",e=>{e.preventDefault();void generate();});
   configure("summary");
