@@ -54,13 +54,19 @@ function financeReportsMount(panel, ctx) {
   const button=(label, fn, parent=actions)=>{const b=make("button",label,"button secondary");b.type="button";b.addEventListener("click",fn);parent.append(b);return b;};
   const csvButton=button("Exportar CSV (compatible con Excel)",()=>exportReport("csv"));
   const printButton=button("Imprimir / Guardar PDF",()=>exportReport("print"));
+  const exportHint=make("p","","field-hint");exportHint.setAttribute("role","status");root.append(exportHint);
   let kind="summary", seq=0, current=null, busy=false, fields={}, activeChoice;
   const historical = k=>k==="archive"||k==="review";
   const permitted = k=>ctx.access() && (!historical(k)||Boolean(ctx.canReadHistory?.())) && (k!=="payroll" || ctx.permission("compensation.read")&&ctx.permission("attendance.history.read")) && (k!=="attendance" || ctx.permission("attendance.history.read"));
   const alive=()=>root.isConnected && ctx.access();
   const payrollAllowed=()=>ctx.permission("compensation.read")&&ctx.permission("attendance.history.read");
   const exportable=()=>alive() && current && permitted(current.kind) && (!current.requiresPayroll || payrollAllowed()) && ctx.permission("finance.export");
-  const updateButtons=()=>{csvButton.disabled=printButton.disabled=!exportable();};
+  const updateButtons=()=>{
+    const allowed=ctx.permission("finance.export");
+    csvButton.hidden=printButton.hidden=!allowed;
+    csvButton.disabled=printButton.disabled=busy||!exportable();
+    exportHint.textContent=!allowed?"Exportación e impresión no autorizadas para este perfil.":current?"CSV y PDF incluyen todas las filas del reporte, no solo la página visible.":"Genere un reporte para habilitar la exportación.";
+  };
   function invalidate(){seq++;current=null;result.replaceChildren();status.textContent="";updateButtons();}
   function field(label,type,value,opts){
     const wrap=make("label",label,"field");
@@ -105,15 +111,28 @@ function financeReportsMount(panel, ctx) {
     if(!permitted(k))continue;
     const b=button(label,()=>configure(k),choices);b.classList.add("admin-tab");b.dataset.kind=k;b.title=desc;
   }
-  function table(report, destination){
+  function table(report, destination, paginate=false){
     const title=make("h3",report.title), meta=make("p",report.period+" · "+report.rows.length+" filas");
     destination.append(title,meta,make("p",report.note));
     if(report.summary)destination.append(make("p",report.summary));
     const wrap=make("div",undefined,"table-wrap"), t=make("table",undefined,"data-table"), thead=make("thead"), hr=make("tr"), body=make("tbody");
     report.headers.forEach(h=>hr.append(make("th",h)));thead.append(hr);t.append(thead);
-    if(!report.rows.length){const tr=make("tr"),td=make("td","No hay registros para los parámetros seleccionados.");td.colSpan=report.headers.length;tr.append(td);body.append(tr);}
-    for(const row of report.rows){const tr=make("tr");row.forEach((v,i)=>tr.append(make("td",report.money.includes(i)?money(v):v===null||v===undefined||v===""?"—":String(v))));body.append(tr);}
+    const pageSize=25, total=report.rows.length, pages=Math.max(1,Math.ceil(total/pageSize));
+    let page=0;
+    const draw=()=>{
+      if(paginate&&(!alive()||current!==report||!permitted(report.kind)||(report.requiresPayroll&&!payrollAllowed()))){invalidate();return;}
+      body.replaceChildren();
+      const rows=paginate?report.rows.slice(page*pageSize,(page+1)*pageSize):report.rows;
+      if(!rows.length){const tr=make("tr"),td=make("td","No hay registros para los parámetros seleccionados.");td.colSpan=report.headers.length;tr.append(td);body.append(tr);}
+      for(const row of rows){const tr=make("tr");row.forEach((v,i)=>tr.append(make("td",report.money.includes(i)?money(v):v===null||v===undefined||v===""?"—":String(v))));body.append(tr);}
+    };
     t.append(body);wrap.append(t);destination.append(wrap);
+    if(paginate&&pages>1){
+      const controls=make("div",undefined,"finance-actions"), caption=make("p");caption.setAttribute("aria-live","polite");
+      const refresh=()=>{draw();caption.textContent=`Filas ${page*pageSize+1}–${Math.min((page+1)*pageSize,total)} de ${total} · Página ${page+1} de ${pages}`;prev.disabled=page===0;next.disabled=page===pages-1;};
+      const prev=button("Anterior",()=>{if(page>0){page--;refresh();}},controls), next=button("Siguiente",()=>{if(page<pages-1){page++;refresh();}},controls);
+      controls.append(caption);destination.append(controls);refresh();
+    }else draw();
   }
   async function generate(){
     if(busy||!alive()||!permitted(kind))return;
@@ -128,6 +147,9 @@ function financeReportsMount(panel, ctx) {
     if(selected==="audit" && (!Number.isInteger(year)||year<1900||year>2100)){status.textContent="Seleccione un año fiscal válido.";return;}
     if(month!==undefined && !ctx.months().includes(month)){status.textContent="Seleccione un mes fiscal válido.";return;}
     busy=true;activeChoice.disabled=true;choices.querySelectorAll("button").forEach(b=>b.disabled=true);
+    const startTime=performance.now();
+    root.setAttribute("aria-busy","true");
+    activeChoice.textContent="Generando reporte…";
     status.textContent="Consultando fuentes autorizadas…";
     const report={kind:selected,title:specs.find(s=>s[0]===selected)[1],period:month|| (historical(selected)?"Historial de transición de 2026":selected==="audit"?"Año fiscal "+year:from+" al "+to),headers:[],rows:[],money:[],note:""};
     try{
@@ -169,9 +191,10 @@ function financeReportsMount(panel, ctx) {
         const events=array(await ctx.history());
         const classification=d=>financeReportHistoryClass(d,cutoff);
         const rows=events.filter(d=>selected==="archive"?classification(d)==="archive":classification(d)==="review"||classification(d)==="administrative");
-        report.headers=["Fecha y hora (PR)","Usuario (ID registrado)","Concepto","Mes presupuestario","Anterior (USD)","Nuevo (USD)","Clasificación","ID de auditoría"];
-        report.rows=rows.map(d=>[prTime(d.created_at),d.user_id,d.new_value?.concept??d.old_value?.concept,d.new_value?.month??d.old_value?.month,number(d.old_value?.amount),number(d.new_value?.amount),classification(d)==="administrative"?"Reclasificación administrativa":classification(d)==="archive"?"Histórico de pruebas":"Pendiente de verificación",d.id]);report.money=[4,5];
+        report.headers=["Fecha y hora (PR)","Usuario (nombre disponible o ID)","Concepto","Mes presupuestario","Anterior (USD)","Nuevo (USD)","Clasificación","ID de auditoría"];
+        report.rows=rows.map(d=>[prTime(d.created_at),d.actor_name||d.user_id,d.new_value?.concept??d.old_value?.concept,d.new_value?.month??d.old_value?.month,number(d.old_value?.amount),number(d.new_value?.amount),classification(d)==="administrative"?"Reclasificación administrativa":classification(d)==="archive"?"Histórico de pruebas":"Pendiente de verificación",d.id]);report.money=[4,5];
         report.note=selected==="archive"?"Historial de pruebas excluido de reportes contables. No sumar importes históricos. La modificación presupuestaria municipal del 17 de septiembre no correspondió a un ingreso recibido, según confirmación de Dirección.":"Revisión documental de cambios de transición y reclasificaciones. No son movimientos financieros. No sumar ni restaurar importes.";
+        report.note+=" Nombre actual del perfil si está disponible; de lo contrario, ID registrado. Un guion indica ausencia de actor.";
       }else if(selected==="audit"){
         const rows=array(await ctx.audit(year)).filter(d=>!cutoff||financeReportHistoryClass({...d,action:"update_finance_record"},cutoff)==="audit");
         report.headers=["Usuario","Fecha y hora (PR)","Concepto","Mes presupuestario","Anterior (USD)","Nuevo (USD)"];
@@ -211,9 +234,9 @@ function financeReportsMount(panel, ctx) {
       if(!alive()||!permitted(selected)||id!==seq)return;
       await ctx.revalidate();
       if(!alive()||!permitted(selected)||id!==seq||(report.requiresPayroll&&!payrollAllowed()))return;
-      current=report;table(report,result);status.textContent="Reporte generado con los parámetros seleccionados.";updateButtons();
+      current=report;table(report,result,true);status.textContent="Reporte generado con los parámetros seleccionados ("+((performance.now()-startTime)/1000).toFixed(2)+" s).";updateButtons();
     }catch(e){if(alive()&&id===seq)status.textContent="No se pudo generar el reporte. No se presentan totales parciales. "+String(e?.message||"Revise su sesión o conexión.");}
-    finally{busy=false;if(root.isConnected){activeChoice.disabled=false;choices.querySelectorAll("button").forEach(b=>b.disabled=false);updateButtons();}}
+    finally{busy=false;if(root.isConnected){root.setAttribute("aria-busy","false");activeChoice.textContent="Generar reporte";activeChoice.disabled=false;choices.querySelectorAll("button").forEach(b=>b.disabled=false);updateButtons();}}
   }
   function csvValue(value){
     if(value===null||value===undefined)return '""';
