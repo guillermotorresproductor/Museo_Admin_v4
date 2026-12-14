@@ -5451,17 +5451,23 @@ function bindFinanceModule() {
   // Use the existing monthly accounting function; no change to payroll or reconciliation.
   const renderDocumentedSummary = () => {
     const index = financeMovementMonthIndex(puertoRicoToday(),financeYear,fiscalYearStartMonth);
-    const partial = financeRealThroughMonth(realMovements,index);
+    const today=puertoRicoToday();
+    const isMMPR=museoEnvironment.name==="staging"&&currentProfile?.museum_id==="00000000-0000-0000-0000-000000000001";
+    const first=financePeriodDate(financeYear,0,fiscalYearStartMonth);
+    const start=isMMPR&&first<"2026-09-15"?"2026-09-15":first;
+    const preStart=reportMovements.some(m=>!m.voided_at&&m.counts_in_operating_balance!==false&&m.occurred_on>=first&&m.occurred_on<start);
+    if(preStart)return '<p class="form-message error">Hay operaciones documentadas anteriores al inicio contable. Requieren revisión antes de consolidar el balance. No se han modificado datos.</p>';
+    const asOf=financeRealFromMovements(reportMovements.filter(m=>m.occurred_on<=today),financeYear,fiscalYearStartMonth);
+    const partial = financeRealThroughMonth(asOf,index);
     const elapsed = payrollRealMonths.slice(0,index+1);
     const complete = elapsed.every(v=>v!==null && Number.isFinite(v));
     const allowed = hasPermission("compensation.read") && hasPermission("attendance.history.read");
     const payroll = allowed && complete ? elapsed.reduce((n,v)=>n+Math.round(v*100),0)/100 : null;
     const combined = payroll===null ? null : financeTotals(elapsed.map((v,i)=>{
-      const month=financeMonthReal(realMovements,v,i);
+      const month=financeMonthReal(asOf,v,i);
       return [{type:"income",values:[month.income]},{type:"expense",values:[month.expense]}];
     }).flat());
-    const first=financePeriodDate(financeYear,0,fiscalYearStartMonth);
-    const label=first+" – "+puertoRicoToday();
+    const label=start+" – "+today;
     return `<p class="page-kicker">Resumen</p><h3>Balance neto operacional</h3>
       <p>${safeHtml(label)} · Movimientos registrados; no representa saldo bancario.</p>
       <div class="table-wrap"><table class="data-table finance-table"><thead><tr><th>Concepto</th><th>Importe (USD)</th></tr></thead><tbody>
@@ -5563,10 +5569,10 @@ function bindFinanceModule() {
     payrollRequested = true;
     payrollLoading = true;
     payrollLoadError = "";
+    const context = financeReadContext();
     try {
       // One request at a time prevents the former 12-way concurrent
       // payroll_actual calls from overwhelming the database.
-      const context = financeReadContext();
       const limit = reportCenterEnabled ? financeMovementMonthIndex(puertoRicoToday(),financeYear,fiscalYearStartMonth)+1 : 12;
       for (let index = 0; index < limit; index += 1) {
         context.ensure();
@@ -5580,16 +5586,17 @@ function bindFinanceModule() {
           if (reportCenterEnabled && (!Array.isArray(response?.employees) || response.employees.some(p=>p.actual_amount===null||p.actual_amount===undefined||!Number.isFinite(Number(p.actual_amount))))) throw Error("Nómina incompleta.");
           payrollRealMonths[index] = payrollActualTotal(response);
         } catch (error) {
+          if (!context.valid()) return;
           payrollLoadError = "El cálculo de nómina superó el tiempo disponible. Los importes pendientes se muestran como no disponibles; no se han modificado datos.";
           break; // fail without starting 11 more expensive payroll queries
         }
         if (activeTab === "gastos" || (reportCenterEnabled && activeTab === "resumen")) renderPanel();
       }
     } catch(error) {
-      payrollLoadError = "Nómina no disponible; no se presenta un balance consolidado.";
+      if (context.valid()) payrollLoadError = "Nómina no disponible; no se presenta un balance consolidado.";
     } finally {
-      payrollLoading = false;
-      if (isSensitiveModuleUnlocked("finance") && !module.hidden && (activeTab === "gastos" || (reportCenterEnabled && activeTab === "resumen"))) renderPanel();
+      if (context.valid()) payrollLoading = false;
+      if (context.valid() && (activeTab === "gastos" || (reportCenterEnabled && activeTab === "resumen"))) renderPanel();
     }
   };
 
@@ -5606,7 +5613,7 @@ function bindFinanceModule() {
       panel.replaceChildren();
       return;
     }
-    if (reportCenterEnabled && !budgetReady && ["ingresos","gastos","reportes"].includes(activeTab)) {
+    if (reportCenterEnabled && !budgetReady && ["ingresos","gastos"].includes(activeTab)) {
       if (financeBudgetError) {
         panel.innerHTML = `<p class="form-message error">${safeHtml(financeBudgetError)}</p><button class="button secondary" type="button" data-finance-budget-retry>Reintentar consulta</button>`;
         panel.querySelector("[data-finance-budget-retry]")?.addEventListener("click",()=>{financeBudgetError="";renderPanel();});
@@ -5730,7 +5737,7 @@ function bindFinanceModule() {
       };
       financeReportsMount(panel, {
         access, revalidate, permission:hasPermission, today:puertoRicoToday, year:()=>financeYear,
-        accountingStart, canReadHistory, history, museumName:()=>reportMuseumName, months,
+        accountingStart, canReadHistory, history, ensureBudget:ensureFinanceBudget, museumName:()=>reportMuseumName, months,
         inFiscalRange:(from,to)=>months().includes(from.slice(0,7))&&months().includes(to.slice(0,7)),
         categories:k=>[...new Set(reportMovements.filter(m=>m.record_type===(k==="income"?"income":"expense")).map(m=>m.category))].filter(Boolean).sort(),
         movements:()=>reportMovements, budget:()=>rows, real:()=>realMovements,
@@ -6005,6 +6012,10 @@ function bindFinanceModule() {
       financeBudgetPromise = null;
       financeBudgetError = "";
       budgetReady = false;
+      payrollRealMonths=Array(12).fill(null);
+      payrollRequested=false;
+      payrollLoading=false;
+      payrollLoadError="";
       loaded.hidden = true;
       exports.hidden = true;
       loading.hidden = false;
