@@ -5,6 +5,10 @@ function financeReportHistoryClass(entry, cutoff) {
   const at = Date.parse(entry.created_at);
   const boundary = Date.parse(cutoff + "T04:00:00Z"); // Puerto Rico UTC-4.
   if (!Number.isFinite(at)) return "review";
+  // Explicit confirmation by MMPR direction (2026-12-14): the September 17 budget edit was not a receipt.
+  if (entry.action === "update_finance_record" && at === Date.parse("2026-09-18T03:46:30.708Z") &&
+      (entry.new_value?.concept ?? entry.concept) === "Aportación Municipal" &&
+      (entry.new_value?.month ?? entry.month) === "Septiembre") return "archive";
   if (entry.action === "finance_clear_test_amounts" ||
       (entry.action === "update_finance_record" && at < boundary)) return "archive";
   if (entry.action === "finance_budget_line_reclassify") return "administrative";
@@ -128,6 +132,8 @@ function financeReportsMount(panel, ctx) {
     try{
       await ctx.revalidate();
       if(!alive()||!permitted(selected)||id!==seq) return;
+      if(["summary","budget","execution"].includes(selected) && ctx.ensureBudget) await ctx.ensureBudget();
+      if(!alive()||!permitted(selected)||id!==seq) return;
       if(selected==="income"||selected==="expense"){
         const type=selected==="income"?"income":"expense";
         const rows=ctx.movements().filter(m=>m.record_type===type&&!m.voided_at&&m.counts_in_operating_balance!==false&&m.occurred_on>=from&&m.occurred_on<=to&&(!filter||m.category===filter)).sort((a,b)=>a.occurred_on.localeCompare(b.occurred_on));
@@ -161,11 +167,10 @@ function financeReportsMount(panel, ctx) {
       }else if(historical(selected)){
         const events=array(await ctx.history());
         const classification=d=>financeReportHistoryClass(d,cutoff);
-        const municipal=d=>d.action==="finance_clear_test_amounts"&&(d.old_value?.concept==="Aportación Municipal"||d.new_value?.concept==="Aportación Municipal")&&(d.old_value?.month==="Septiembre"||d.new_value?.month==="Septiembre")&&number(d.old_value?.amount)===62000;
-        const rows=events.filter(d=>selected==="archive"?classification(d)==="archive":classification(d)==="review"||classification(d)==="administrative"||municipal(d));
+        const rows=events.filter(d=>selected==="archive"?classification(d)==="archive":classification(d)==="review"||classification(d)==="administrative");
         report.headers=["Fecha y hora (PR)","Usuario (ID registrado)","Concepto","Mes presupuestario","Anterior (USD)","Nuevo (USD)","Clasificación","ID de auditoría"];
-        report.rows=rows.map(d=>[prTime(d.created_at),d.user_id,d.new_value?.concept??d.old_value?.concept,d.new_value?.month??d.old_value?.month,number(d.old_value?.amount),number(d.new_value?.amount),municipal(d)?"Limpieza histórica — aportación pendiente de verificación":classification(d)==="administrative"?"Reclasificación administrativa":classification(d)==="archive"?"Histórico de pruebas":"Pendiente de verificación",d.id]);report.money=[4,5];
-        report.note=selected==="archive"?"Historial de pruebas excluido de reportes contables. No sumar importes históricos. La limpieza de la aportación municipal de $62,000 se referencia también en revisión, sin duplicar transacciones.":"Revisión documental; no son movimientos financieros. Incluye reclasificaciones y la referencia de la limpieza de $62,000 de aportación municipal. No sumar ni restaurar importes.";
+        report.rows=rows.map(d=>[prTime(d.created_at),d.user_id,d.new_value?.concept??d.old_value?.concept,d.new_value?.month??d.old_value?.month,number(d.old_value?.amount),number(d.new_value?.amount),classification(d)==="administrative"?"Reclasificación administrativa":classification(d)==="archive"?"Histórico de pruebas":"Pendiente de verificación",d.id]);report.money=[4,5];
+        report.note=selected==="archive"?"Historial de pruebas excluido de reportes contables. No sumar importes históricos. La modificación presupuestaria municipal del 17 de septiembre no correspondió a un ingreso recibido, según confirmación de Dirección.":"Revisión documental de cambios de transición y reclasificaciones. No son movimientos financieros. No sumar ni restaurar importes.";
       }else if(selected==="audit"){
         const rows=array(await ctx.audit(year)).filter(d=>!cutoff||financeReportHistoryClass({...d,action:"update_finance_record"},cutoff)==="audit");
         report.headers=["Usuario","Fecha y hora (PR)","Concepto","Mes presupuestario","Anterior (USD)","Nuevo (USD)"];
