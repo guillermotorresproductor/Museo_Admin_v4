@@ -5595,6 +5595,31 @@ function bindFinanceModule() {
         const profile = await fetchSupabaseProfile();
         if (!access() || profile?.museum_id !== museum) throw Error("El museo o los permisos cambiaron.");
       };
+      // GOV-FIN-002: institution-specific rule, never a global INSTITUVA default.
+      const historicalMuseum = (museoEnvironment.name === "staging" && museum === "00000000-0000-0000-0000-000000000001") ||
+        (museoEnvironment.name === "production" && museum === "a1f597f7-44a2-44b2-9214-93364c2a12ff");
+      const accountingStart = historicalMuseum ? "2026-09-15" : null;
+      // Preserve existing database policies. No new grants or security-definer endpoints.
+      const canReadHistory = () => Boolean(accountingStart && access() &&
+        (museoEnvironment.name === "staging" ? hasPermission("audit.read") : currentProfile?.role === "administrador"));
+      const history = async () => {
+        if (!canReadHistory()) throw Error("La bitácora histórica requiere autorización de auditoría.");
+        const result = [];
+        let cursor = "";
+        for (;;) {
+          await revalidate();
+          if (!canReadHistory()) throw Error("Autorización de auditoría no disponible.");
+          const page = await supabaseGet(`/rest/v1/audit_logs?select=id,record_id,user_id,action,created_at,old_value,new_value&museum_id=eq.${encodeURIComponent(museum)}&table_name=eq.finance_records&action=in.(update_finance_record,finance_clear_test_amounts,finance_budget_line_reclassify)&created_at=lt.2026-10-03T04%3A00%3A00Z&order=id.asc&limit=100${cursor}`);
+          if (!Array.isArray(page)) throw Error("Respuesta de auditoría inválida.");
+          result.push(...page);
+          if (page.length < 100) break;
+          const next = "&id=gt." + encodeURIComponent(page[page.length - 1].id);
+          if (!page[page.length - 1].id || next === cursor) throw Error("Paginación histórica incompleta.");
+          cursor = next;
+        }
+        if (new Set(result.map(d=>d.id)).size !== result.length) throw Error("Historial duplicado; revise la consulta.");
+        return result.sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at)||String(a.id).localeCompare(String(b.id)));
+      };
       const months = () => financeMonths.map((_, i) => financePeriodDate(financeYear,i,fiscalYearStartMonth).slice(0,7));
       // Same invoice fields and statuses, with museum/date scope and keyset pagination.
       const invoices = async (from, to) => {
@@ -5614,7 +5639,7 @@ function bindFinanceModule() {
       };
       financeReportsMount(panel, {
         access, revalidate, permission:hasPermission, today:puertoRicoToday, year:()=>financeYear,
-        museumName:()=>reportMuseumName, months,
+        accountingStart, canReadHistory, history, museumName:()=>reportMuseumName, months,
         inFiscalRange:(from,to)=>months().includes(from.slice(0,7))&&months().includes(to.slice(0,7)),
         categories:k=>[...new Set(reportMovements.filter(m=>m.record_type===(k==="income"?"income":"expense")).map(m=>m.category))].filter(Boolean).sort(),
         movements:()=>reportMovements, budget:()=>rows, real:()=>realMovements,
