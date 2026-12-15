@@ -20,13 +20,14 @@ revoke all on function membership_api_private.require_actor(uuid,text) from publ
 
 -- Explicit organization selection is checked against live permissions, not trusted as identity.
 -- Initial SQL pilot: individual, family, children and courtesy only.
-create function membership_api_private.submit(p_org uuid,p_key text,p_version text,p_code text,p_first text,p_last text,p_email text,p_beneficiaries jsonb)
+create function membership_api_private.submit(p_org uuid,p_key text,p_version text,p_code text,p_first text,p_last text,p_email text,p_beneficiaries jsonb,p_contact jsonb default '{}'::jsonb)
 returns uuid language plpgsql security definer set search_path='' as $submit$
 declare
  u uuid; a membership_workflow.applications%rowtype; m public.museum_members%rowtype;
  p public.membership_plans%rowtype; b jsonb; payload jsonb; n integer; adults integer:=0; minors integer:=0;
  cents bigint; d date:=(clock_timestamp() at time zone 'America/Puerto_Rico')::date;
  mid uuid:=gen_random_uuid(); aid uuid; i integer:=0;
+ contact_name text; phone_number text; consents jsonb; normalized_contact jsonb;
 begin
  u:=membership_api_private.require_actor(p_org,'memberships.manage');
  if p_code is null or p_code not in ('individual','familiar','pequenos-melomanos','cortesia-anual') then raise exception 'PLAN_NOT_ENABLED';end if;
@@ -48,7 +49,18 @@ begin
  or (p_code='pequenos-melomanos' and adults<>0)
  or (p_code='individual' and (adults<>1 or minors<>0))
  or (p_code='cortesia-anual' and n<>1) then raise exception 'INVALID_BENEFICIARIES';end if;
- payload:=jsonb_build_object('version',p_version,'code',p_code,'first',btrim(p_first),'last',btrim(p_last),'email',lower(btrim(p_email)),'beneficiaries',p_beneficiaries);
+ if jsonb_typeof(p_contact) is distinct from 'object' or (p_contact-array['contactName','phone','consents'])<>'{}'::jsonb then raise exception 'INVALID_CONTACT';end if;
+ if p_contact ? 'contactName' and jsonb_typeof(p_contact->'contactName') is distinct from 'string' then raise exception 'INVALID_CONTACT';end if;
+ contact_name:=coalesce(nullif(btrim(p_contact->>'contactName'),''),btrim(p_first)||' '||btrim(p_last));
+ if length(contact_name)>160 or (minors>0 and nullif(btrim(p_contact->>'contactName'),'') is null) then raise exception 'CONTACT_REQUIRED';end if;
+ if p_contact ? 'phone' and jsonb_typeof(p_contact->'phone') not in ('string','null') then raise exception 'INVALID_CONTACT';end if;
+ phone_number:=nullif(btrim(p_contact->>'phone'),'');
+ if length(phone_number)>40 then raise exception 'INVALID_CONTACT';end if;
+ consents:=coalesce(p_contact->'consents','{}'::jsonb);
+ if jsonb_typeof(consents) is distinct from 'object' or (consents-array['email','sms','analytics'])<>'{}'::jsonb or exists(select 1 from jsonb_each(consents) where jsonb_typeof(value)<>'boolean') then raise exception 'INVALID_CONSENT';end if;
+ consents:=jsonb_build_object('email',coalesce((consents->>'email')::boolean,false),'sms',coalesce((consents->>'sms')::boolean,false),'analytics',coalesce((consents->>'analytics')::boolean,false));
+ normalized_contact:=jsonb_build_object('contactName',contact_name,'phone',phone_number,'consents',consents);
+ payload:=jsonb_build_object('version',p_version,'code',p_code,'first',btrim(p_first),'last',btrim(p_last),'email',lower(btrim(p_email)),'beneficiaries',p_beneficiaries,'contact',normalized_contact);
  -- Serialize identical request keys; no unbounded retries or duplicate pending member.
  perform pg_advisory_xact_lock(hashtextextended(p_org::text||':'||btrim(p_key),0));
  select * into a from membership_workflow.applications where organization_id=p_org and request_key=btrim(p_key);
@@ -64,8 +76,8 @@ begin
  if (p_code='cortesia-anual' and cents<>0) or (p_code<>'cortesia-anual' and cents<=0) then raise exception 'INVALID_PRICE';end if;
  -- Catalog version is an intake correlation label; authoritative pricing is the stored canonical plan snapshot.
  -- Do not mark unpaid requests as revenue.
- insert into public.museum_members(id,organization_id,member_number,first_name,last_name,email,plan_code,status,start_date,expiration_date,amount_paid,created_by,updated_by)
- values(mid,p_org,'PENDING-'||mid::text,btrim(p_first),btrim(p_last),lower(btrim(p_email)),p_code,'Pendiente',d,(d+interval '1 year')::date-1,0,u,u) returning * into m;
+ insert into public.museum_members(id,organization_id,member_number,first_name,last_name,email,phone,plan_code,status,start_date,expiration_date,amount_paid,email_consent,sms_consent,analytics_consent,consent_updated_at,created_by,updated_by)
+ values(mid,p_org,'PENDING-'||mid::text,btrim(p_first),btrim(p_last),lower(btrim(p_email)),phone_number,p_code,'Pendiente',d,(d+interval '1 year')::date-1,0,(consents->>'email')::boolean,(consents->>'sms')::boolean,(consents->>'analytics')::boolean,clock_timestamp(),u,u) returning * into m;
  insert into membership_workflow.applications(organization_id,member_id,request_key,catalog_version,plan_code,expected_cents,currency,submitted_by,submitted_payload,submitted_member,plan_snapshot)
  values(p_org,mid,btrim(p_key),p_version,p_code,cents,'USD',u,payload,to_jsonb(m),to_jsonb(p)) returning id into aid;
  for b in select value from jsonb_array_elements(p_beneficiaries) loop
@@ -128,14 +140,14 @@ begin
  return cid;
 end $review$;
 
-revoke all on function membership_api_private.submit(uuid,text,text,text,text,text,text,jsonb),membership_api_private.record_receipt(uuid,integer,text,text,bigint),membership_api_private.review(uuid,integer,text) from public,anon,authenticated,service_role;
-grant execute on function membership_api_private.submit(uuid,text,text,text,text,text,text,jsonb),membership_api_private.record_receipt(uuid,integer,text,text,bigint),membership_api_private.review(uuid,integer,text) to authenticated;
-create function public.membership_submit_request(p_org uuid,p_key text,p_version text,p_code text,p_first text,p_last text,p_email text,p_beneficiaries jsonb)
-returns uuid language sql security invoker set search_path='' as $q$ select membership_api_private.submit(p_org,p_key,p_version,p_code,p_first,p_last,p_email,p_beneficiaries) $q$;
+revoke all on function membership_api_private.submit(uuid,text,text,text,text,text,text,jsonb,jsonb),membership_api_private.record_receipt(uuid,integer,text,text,bigint),membership_api_private.review(uuid,integer,text) from public,anon,authenticated,service_role;
+grant execute on function membership_api_private.submit(uuid,text,text,text,text,text,text,jsonb,jsonb),membership_api_private.record_receipt(uuid,integer,text,text,bigint),membership_api_private.review(uuid,integer,text) to authenticated;
+create function public.membership_submit_request(p_org uuid,p_key text,p_version text,p_code text,p_first text,p_last text,p_email text,p_beneficiaries jsonb,p_contact jsonb default '{}'::jsonb)
+returns uuid language sql security invoker set search_path='' as $q$ select membership_api_private.submit(p_org,p_key,p_version,p_code,p_first,p_last,p_email,p_beneficiaries,p_contact) $q$;
 create function public.membership_record_verified_receipt(p_app uuid,p_revision integer,p_number text,p_source text,p_cents bigint)
 returns void language sql security invoker set search_path='' as $q$ select membership_api_private.record_receipt(p_app,p_revision,p_number,p_source,p_cents) $q$;
 create function public.membership_review_request(p_app uuid,p_revision integer,p_reference text)
 returns uuid language sql security invoker set search_path='' as $q$ select membership_api_private.review(p_app,p_revision,p_reference) $q$;
-revoke all on function public.membership_submit_request(uuid,text,text,text,text,text,text,jsonb),public.membership_record_verified_receipt(uuid,integer,text,text,bigint),public.membership_review_request(uuid,integer,text) from public,anon,authenticated,service_role;
-grant execute on function public.membership_submit_request(uuid,text,text,text,text,text,text,jsonb),public.membership_record_verified_receipt(uuid,integer,text,text,bigint),public.membership_review_request(uuid,integer,text) to authenticated;
+revoke all on function public.membership_submit_request(uuid,text,text,text,text,text,text,jsonb,jsonb),public.membership_record_verified_receipt(uuid,integer,text,text,bigint),public.membership_review_request(uuid,integer,text) from public,anon,authenticated,service_role;
+grant execute on function public.membership_submit_request(uuid,text,text,text,text,text,text,jsonb,jsonb),public.membership_record_verified_receipt(uuid,integer,text,text,bigint),public.membership_review_request(uuid,integer,text) to authenticated;
 commit;
