@@ -1,0 +1,2 @@
+# Family admission candidate
+Named roster for valid Familiar QR only, verified against original beneficiary snapshot, same-tenant permission and current active term. Staff explicitly selects present beneficiaries, confirms identity and responsible-adult supervision when minors present (conservative pilot control, policy subject to approval). No guest/premium access. One visit, exact replay, no analytics event when consent declined; existing single-adult endpoint remains unchanged. No production deployment.

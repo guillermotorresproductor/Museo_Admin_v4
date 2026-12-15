@@ -1,0 +1,40 @@
+\set ON_ERROR_STOP on
+begin;
+do $test$
+declare org uuid:=gen_random_uuid();other uuid:=gen_random_uuid();clerk uuid:=gen_random_uuid();reviewer uuid:=gen_random_uuid();executive uuid:=gen_random_uuid();s1 uuid:=gen_random_uuid();s2 uuid:=gen_random_uuid();s3 uuid:=gen_random_uuid();a uuid;c uuid;m uuid;q text;visit uuid:=gen_random_uuid();res jsonb;
+begin
+ insert into public.organizations values(org),(other);
+ insert into membership_workflow.enforced_organizations values(org),(other);
+ insert into public.membership_plans(organization_id,code,is_active,billing_period,price) values(org,'familiar',true,'annual',100);
+ insert into public.test_permissions values(clerk,org,'memberships.manage'),(reviewer,org,'memberships.manage'),(reviewer,org,'memberships.receipt.register'),(reviewer,org,'executive.case.submit'),(reviewer,org,'executive.case.review'),(executive,org,'executive.case.decide');
+ insert into auth.sessions values(s1,clerk,null),(s2,reviewer,null),(s3,executive,null);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',clerk,'session_id',s1,'role','authenticated')::text,true);
+ set local role authenticated;
+ a:=public.membership_submit_request(org,'family','v1','familiar','Familia','Ficticia','family@example.invalid','[{"name":"Adulto A","kind":"adult","group":1},{"name":"Adulto B","kind":"adult","group":1},{"name":"Menor A","kind":"minor","group":1},{"name":"Menor B","kind":"minor","group":1},{"name":"Menor C","kind":"minor","group":1}]','{"contactName":"Adulto A","consents":{"analytics":true}}');
+ reset role;
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',reviewer,'session_id',s2,'role','authenticated')::text,true);
+ set local role authenticated;
+ perform public.membership_record_verified_receipt(a,1,'FAMILY-1','family-proof',10000);
+ c:=public.membership_review_request(a,1,'family-review');
+ reset role;
+ update public.executive_cases set status='approved' where id=c;
+ insert into public.executive_decisions values(gen_random_uuid(),org,c,'approve',executive,'approved',clock_timestamp());
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',executive,'session_id',s3,'role','authenticated')::text,true);
+ set local role authenticated;m:=public.membership_activate_approved(a,2);reset role;
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',reviewer,'session_id',s2,'role','authenticated')::text,true);
+ set local role authenticated;q:=public.membership_issue_credential(org,a);
+ if jsonb_array_length(public.membership_family_roster(org,q)->'beneficiaries')<>5 then raise exception 'ROSTER';end if;
+ if public.membership_admit_credential(org,q,gen_random_uuid(),true)->>'state'<>'requires_staff_review' then raise exception 'GROUP_BYPASS';end if;
+ begin perform public.membership_family_roster(other,q);raise exception 'CROSS_TENANT';exception when others then if sqlerrm<>'FORBIDDEN' then raise;end if;end;
+ begin perform public.membership_admit_family(org,q,visit,array[1,1],true,true);raise exception 'DUPLICATE_ORDINAL';exception when others then if sqlerrm<>'INVALID_SELECTION' then raise;end if;end;
+ begin perform public.membership_admit_family(org,q,visit,array[1,6],true,true);raise exception 'UNKNOWN_BENEFICIARY';exception when others then if sqlerrm<>'INVALID_SELECTION' then raise;end if;end;
+ begin perform public.membership_admit_family(org,q,visit,array[1,3],true,false);raise exception 'MINOR_WITHOUT_CONFIRMATION';exception when others then if sqlerrm<>'MINOR_SUPERVISION_REQUIRED' then raise;end if;end;
+ res:=public.membership_admit_family(org,q,visit,array[1,3],true,true);
+ if res is distinct from '{"state":"admitted","admittedCount":2,"attendanceRecorded":true}'::jsonb or public.membership_admit_family(org,q,visit,array[3,1],true,true) is distinct from res then raise exception 'ADMISSION_REPLAY';end if;
+ begin perform public.membership_admit_family(org,q,visit,array[2,3],true,true);raise exception 'CHANGED_SELECTION';exception when sqlstate 'PT409' then null;end;
+ perform public.membership_revoke_credential(org,a);
+ if public.membership_family_roster(org,q)->>'state'<>'unavailable' or public.membership_admit_family(org,q,gen_random_uuid(),array[1],true,false)->>'state'<>'invalid' then raise exception 'REVOKED_QR';end if;
+ reset role;
+ if (select count(*) from public.membership_attendance where member_id=m)<>1 or (select count(*) from membership_workflow.family_visits where application_id=a)<>1 then raise exception 'DUPLICATE_VISIT';end if;
+end $test$;
+rollback;
