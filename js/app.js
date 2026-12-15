@@ -5149,8 +5149,8 @@ function renderFinanceNetRegion(data, real) {
   `;
 }
 
-// GOV-FIN-REPORTS-001. Production stays off until a later authorization adds only the MMDPR id.
-const financeReportProductionMuseums = Object.freeze([]);
+// GOV-FIN-REPORTS-001. Controlled production activation authorized by Direction, 2026-12-14, MMDPR only.
+const financeReportProductionMuseums = Object.freeze(["a1f597f7-44a2-44b2-9214-93364c2a12ff"]);
 function financeReportsActiveFor(museumId) {
   if (typeof financeReportsMount !== "function") return false;
   if (museoEnvironment.name === "staging") return true;
@@ -5164,7 +5164,7 @@ function bindFinanceModule() {
   if (module.dataset.financeBackend === "instituva-budget-preview") return bindFinanceBudgetPreview();
   const canWrite = () => hasPermission("finance.write");
   const canExport = () => hasPermission("finance.export");
-  // GOV-FIN-REPORTS-001: staging preview, or a production museum named in the empty allowlist above.
+  // GOV-FIN-REPORTS-001: staging preview, or the production museum explicitly authorized above.
   let reportCenterEnabled = financeReportsActiveFor(null);
   let reportMovements = [];
   let reportMuseumName = "";
