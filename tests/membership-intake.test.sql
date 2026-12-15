@@ -253,5 +253,25 @@ begin
  begin perform public.membership_renewal_status(other,aid);raise exception 'FOREIGN_RENEWAL_ALLOWED';exception when others then if sqlerrm<>'FORBIDDEN' then raise;end if;end;
  reset role;
  if (select to_jsonb(m) from public.museum_members m where id=mid) is distinct from member_before or exists(select 1 from public.membership_renewals where member_id=mid) or (select count(*) from membership_workflow.verified_receipts where application_id=aid)<>1 or (select count(*) from membership_workflow.renewal_intents where application_id=aid)<>1 then raise exception 'RENEWAL_SIDE_EFFECT';end if;
+ -- Renewal receipt and review: canonical case, distinct receipt, no changes to term.
+ set local role authenticated;
+ if public.membership_renewal_review_state(org,renewal_id)->>'state'<>'awaiting_receipt' then raise exception 'RENEWAL_REVIEW_STATE';end if;
+ begin perform public.membership_verify_renewal_receipt(org,renewal_id,'BENEFIT-001','renewal-receipt',5000,true);raise exception 'OLD_RECEIPT_REUSED';exception when sqlstate 'PT409' then null;end;
+ begin perform public.membership_verify_renewal_receipt(org,renewal_id,'RENEW-001','synthetic-benefit-receipt',5000,true);raise exception 'OLD_EVIDENCE_REUSED';exception when sqlstate 'PT409' then null;end;
+ begin perform public.membership_review_renewal(org,renewal_id,'renewal-review',true);raise exception 'REVIEW_WITHOUT_RECEIPT';exception when others then if sqlerrm<>'RECEIPT_NOT_VERIFIED' then raise;end if;end;
+ perform public.membership_verify_renewal_receipt(org,renewal_id,'RENEW-001','renewal-receipt',5000,true);
+ perform public.membership_verify_renewal_receipt(org,renewal_id,'renew-001','renewal-receipt',5000,true);
+ if public.membership_renewal_review_state(org,renewal_id)->>'state'<>'receipt_verified' then raise exception 'RENEWAL_RECEIPT_STATE';end if;
+ cid:=public.membership_review_renewal(org,renewal_id,'renewal-review',true);
+ if public.membership_review_renewal(org,renewal_id,'renewal-review',true) is distinct from cid then raise exception 'RENEWAL_REVIEW_DUPLICATED';end if;
+ if public.membership_renewal_review_state(org,renewal_id)->>'state'<>'awaiting_decision' then raise exception 'RENEWAL_REVIEW_STATE';end if;
+ reset role;
+ update public.executive_cases set status='approved' where id=cid;
+ insert into public.executive_decisions values(gen_random_uuid(),org,cid,'approve',executive,'approved',clock_timestamp());
+ set local role authenticated;
+ if public.membership_renewal_review_state(org,renewal_id)->>'state'<>'approved_awaiting_finance' then raise exception 'RENEWAL_APPROVAL_STATE';end if;
+ begin perform public.membership_renewal_review_state(other,renewal_id);raise exception 'FOREIGN_RENEWAL_REVIEW';exception when others then if sqlerrm<>'FORBIDDEN' then raise;end if;end;
+ reset role;
+ if (select to_jsonb(m) from public.museum_members m where id=mid) is distinct from member_before or exists(select 1 from public.membership_renewals where member_id=mid) or (select count(*) from membership_workflow.renewal_receipts where intent_id=renewal_id)<>1 then raise exception 'RENEWAL_REVIEW_SIDE_EFFECT';end if;
 end $test$;
 rollback;

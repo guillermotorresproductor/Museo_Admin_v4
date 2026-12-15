@@ -80,6 +80,7 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-report-candidate.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/membership-renewal-fixtures.sql
           psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-renewal-intent-candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-renewal-review-candidate.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/membership-intake.test.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/membership-bridge-readiness.test.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/membership-finance-evidence.test.sql
