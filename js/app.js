@@ -5167,8 +5167,6 @@ function bindFinanceModule() {
   // MEM-10: off by default, exact staging host only. Never use URL/session flags.
   let closeMembershipFinance = null;
   const mountMembershipFinance = async () => {
-    closeMembershipFinance?.();
-    closeMembershipFinance = null;
     if (museoEnvironment.name !== "staging" || museoEnvironment.membershipFinanceOperatorEnabled !== true ||
         window.location.hostname !== "demo.instituva.com" || supabaseUrl !== "https://lonpdmxdvbxuagqxztig.supabase.co") return;
     const actor = getSupabaseSession()?.user?.id;
@@ -5180,12 +5178,13 @@ function bindFinanceModule() {
       !document.hidden && !module.hidden && isSensitiveModuleUnlocked("finance") &&
       hasPermission("finance.read") && hasPermission("finance.write"));
     if (!access()) return;
+    let root = null;
     try {
       const {attachFinanceOperator} = await import("./services/membership-finance-operator.mjs");
       if (!access()) return;
       const parent = module.querySelector("[data-finance-loaded]");
       if (!parent || parent.hidden) return;
-      const root = document.createElement("section");
+      root = document.createElement("section");
       root.className = "card panel";
       parent.appendChild(root);
       closeMembershipFinance = attachFinanceOperator({root,container:module,enabled:true,host:window.location.hostname,baseUrl:supabaseUrl,access,
@@ -5197,8 +5196,7 @@ function bindFinanceModule() {
           return supabaseAuthHeaders();
         }});
     } catch {
-      closeMembershipFinance?.();
-      closeMembershipFinance = null;
+      root?.remove();
       // Optional candidate must never block the existing Finance module.
     }
   };
