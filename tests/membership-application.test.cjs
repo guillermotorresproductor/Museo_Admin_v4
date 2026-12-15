@@ -50,6 +50,9 @@ test("form requirements follow the catalog and family capacity",()=>{
  assert.equal(normalizeRequest(catalog,input({planCode:"familiar",beneficiaries:family}),today).amountCents,10000);
  assert.throws(()=>normalizeRequest(catalog,input({planCode:"familiar",beneficiaries:[...family,{name:"Menor adicional",kind:"minor",group:1}]}),today),/INVALID_FAMILY_SIZE/);
  assert.throws(()=>normalizeRequest(catalog,input({planCode:"benefactor"}),today),/INVALID_HOLDER_KIND/);
+ assert.equal(normalizeRequest(catalog,input({planCode:"comunidad-especial",beneficiaries:[kids[0]]}),today).amountCents,2500);
+ assert.throws(()=>normalizeRequest(catalog,input({beneficiaries:[kids[0]]}),today),/INVALID_INDIVIDUAL/);
+ assert.equal(normalizeRequest(catalog,input({planCode:"socio-ejecutivo",beneficiaries:[{...adult,group:1}]}),today).amountCents,100000);
 });
 test("intake rejects spoofed state, price, tenant, invalid dates and duplicate children",()=>{
  for(const extra of [{tenantId:"B"},{status:"Activo"},{amountCents:1},{receipt:"fake"},{approved:true}])assert.throws(()=>normalizeRequest(catalog,input(extra),today),/INVALID_FIELDS/);
@@ -88,6 +91,12 @@ test("verified payment, executive decision and audit commit together; duplicate 
  await assert.rejects(s.activate(session("executive","A",true),b.id,2),/AUDIT_UNAVAILABLE/);
  assert.equal(f.state().members.length,1);assert.equal(f.state().claims.length,1);
  assert.equal(f.state().apps[1].state,"pending_approval");
+});
+test("a minor in any classification requires verified guardian evidence",async()=>{
+ const f=fixture(),s=f.service;
+ const a=await s.submit(session("clerk"),"minor",input({planCode:"comunidad-especial",beneficiaries:[{name:"Menor ficticio",kind:"minor",group:0}]}));
+ f.evidence(a,"reviewer",{guardianVerified:false});
+ await assert.rejects(s.review(session("reviewer"),a.id,1),/GUARDIAN_NOT_VERIFIED/);
 });
 test("courtesy is approved without receipt; founder intake closed without dates",async()=>{
  const f=fixture(),s=f.service;

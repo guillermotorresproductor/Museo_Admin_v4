@@ -29,6 +29,7 @@ function formRequirements(catalog,code){
   beneficiaryMode:r.max_age!==undefined?"children":r.families?"families":r.family_memberships?"corporate_families":r.minors!==undefined?"family":r.custom_agreement_required?"agreement":"individual",
   groups:r.families||r.family_memberships||(r.minors!==undefined?1:0),
   adultsPerFamily:2,minorsPerFamily:3,eligibilityVerificationRequired:!!(r.valid_id_required||r.max_age!==undefined||r.minors!==undefined||r.families||r.family_memberships),
+  individualAdultOnly:r.adults===1,
   negotiatedAmountRequired:plan.billing_period==="annual_from",guardianRequired:r.max_age!==undefined,
   inauguralOnly:!!r.inaugural_only,receiptRequired:!r.internal_only,customAgreementRequired:!!r.custom_agreement_required
  };
@@ -61,13 +62,14 @@ function normalizeRequest(catalog,input,today,channel="internal"){
   if(beneficiaries.some(b=>b.group<1||b.group>f.groups))fail("INVALID_FAMILY_GROUP");
   for(let i=1;i<=f.groups;i++){
    const g=beneficiaries.filter(b=>b.group===i);
-   if(!g.length&&f.beneficiaryMode==="corporate_families")continue;
+   if(!g.length&&(f.beneficiaryMode==="corporate_families"||f.beneficiaryMode==="families"))continue;
    // Family composition is inherited from the published family plan; review institutional policy before activation.
    if(g.filter(b=>b.kind==="adult").length<1||g.filter(b=>b.kind==="adult").length>2||g.filter(b=>b.kind==="minor").length>3)fail("INVALID_FAMILY_SIZE");
   }
+   if(f.beneficiaryMode==="families"&&!beneficiaries.length)fail("INVALID_FAMILY_SIZE");
  }else if(f.beneficiaryMode==="agreement"){
   if(beneficiaries.length)fail("AGREEMENT_BENEFICIARIES_PENDING");
- }else if(beneficiaries.length!==1||beneficiaries[0].kind!=="adult"||beneficiaries[0].group!==0)fail("INVALID_INDIVIDUAL");
+ }else if(beneficiaries.length!==1||(f.individualAdultOnly&&beneficiaries[0].kind!=="adult")||beneficiaries[0].group!==0)fail("INVALID_INDIVIDUAL");
  const c=input.consents||{};
  exactKeys(c,["email","sms","analytics"]);
  for(const value of Object.values(c))if(typeof value!=="boolean")fail("INVALID_CONSENT");
@@ -125,7 +127,7 @@ function createMembershipService(repository){
     const e=await tx.getVerifiedEvidence(ctx.tenantId,a.id,a.revision);
     if(!e||e.identityVerified!==true||e.reviewerId!==ctx.actorId)fail("IDENTITY_NOT_VERIFIED");
     if(f.eligibilityVerificationRequired&&e.eligibilityVerified!==true)fail("ELIGIBILITY_NOT_VERIFIED");
-    if(f.guardianRequired&&e.guardianVerified!==true)fail("GUARDIAN_NOT_VERIFIED");
+    if((f.guardianRequired||a.data.beneficiaries.some(b=>b.kind==="minor"))&&e.guardianVerified!==true)fail("GUARDIAN_NOT_VERIFIED");
     if(f.customAgreementRequired&&e.agreementVerified!==true)fail("AGREEMENT_NOT_VERIFIED");
     return save(tx,ctx,a,{...a,state:"pending_approval",reviewedBy:ctx.actorId,evidenceId:requiredText(e.id,100)},"reviewed");
    });
