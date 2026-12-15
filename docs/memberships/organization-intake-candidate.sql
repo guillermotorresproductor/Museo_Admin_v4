@@ -3,6 +3,17 @@ begin;
 alter table membership_workflow.applications add column submitted_payload jsonb,
  add column submitted_member jsonb, add column plan_snapshot jsonb,
  add column review_reference text;
+-- A closed request key is a durable fence against delayed HTTP retries.
+create table membership_workflow.closed_request_keys(
+ organization_id uuid not null references public.organizations(id) on delete restrict,
+ request_key text not null check(length(btrim(request_key)) between 1 and 100),
+ closed_by uuid not null,
+ closed_at timestamptz not null default clock_timestamp(),
+ primary key(organization_id,request_key)
+);
+alter table membership_workflow.closed_request_keys enable row level security;
+revoke all on membership_workflow.closed_request_keys from public,anon,authenticated,service_role;
+
 -- Private helper: identity and permission from the current verified JWT; locks live session.
 create function membership_api_private.require_actor(p_org uuid,p_permission text)
 returns uuid language plpgsql security invoker set search_path='' as $actor$
@@ -63,6 +74,7 @@ begin
  payload:=jsonb_build_object('version',p_version,'code',p_code,'first',btrim(p_first),'last',btrim(p_last),'email',lower(btrim(p_email)),'beneficiaries',p_beneficiaries,'contact',normalized_contact);
  -- Serialize identical request keys; no unbounded retries or duplicate pending member.
  perform pg_advisory_xact_lock(hashtextextended(p_org::text||':'||btrim(p_key),0));
+ if exists(select 1 from membership_workflow.closed_request_keys k where k.organization_id=p_org and k.request_key=btrim(p_key)) then raise exception 'REQUEST_CLOSED';end if;
  select * into a from membership_workflow.applications where organization_id=p_org and request_key=btrim(p_key);
  if found then
   if a.submitted_by is distinct from u or a.submitted_payload is distinct from payload then raise exception 'REQUEST_KEY_CONFLICT';end if;

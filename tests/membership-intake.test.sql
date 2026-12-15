@@ -23,7 +23,13 @@ begin
  perform set_config('request.jwt.claims',jsonb_build_object('sub',clerk,'session_id',s1,'role','authenticated')::text,true);
  set local role authenticated;
  begin perform public.membership_submit_request(other,'key','v1','individual','Ficticio','Uno','test@example.invalid',people,contact);raise exception 'CROSS_TENANT_ALLOWED';exception when others then if sqlerrm<>'FORBIDDEN' then raise;end if;end;
+
+ if public.membership_recover_request(org,'lost-key',false)->>'state'<>'not_found' then raise exception 'RECOVERY_MISSING_WRONG';end if;
+ if public.membership_recover_request(org,'lost-key',true)->>'state'<>'closed' then raise exception 'RECOVERY_CLOSE_WRONG';end if;
+ begin perform public.membership_submit_request(org,'lost-key','v1','individual','Ficticio','Uno','test@example.invalid',people,contact);raise exception 'LATE_WRITE_ALLOWED';exception when others then if sqlerrm<>'REQUEST_CLOSED' then raise;end if;end;
+ begin perform public.membership_recover_request(other,'lost-key',true);raise exception 'CROSS_CLOSE_ALLOWED';exception when others then if sqlerrm<>'FORBIDDEN' then raise;end if;end;
  aid:=public.membership_submit_request(org,'key','v1','individual','Ficticio','Uno','test@example.invalid',people,contact);
+ if public.membership_recover_request(org,'key',true)->>'applicationId' is distinct from aid::text then raise exception 'COMMITTED_REQUEST_LOST';end if;
  if jsonb_array_length(public.membership_native_workspace(org)->'applications')<>1 or public.membership_native_workspace(org)->'plans'->0->>'code'<>'individual' then raise exception 'WORKSPACE_WRONG';end if;
  begin perform public.membership_native_workspace(other);raise exception 'CROSS_WORKSPACE_ALLOWED';exception when others then if sqlerrm<>'FORBIDDEN' then raise;end if;end;
  if (public.membership_request_status(aid)->>'paidCents')::integer<>0 or public.membership_request_status(aid)->>'state'<>'pending_review' then raise exception 'STATUS_WRONG';end if;
@@ -41,6 +47,7 @@ begin
  if not exists(select 1 from museum_members where id=mid and phone='787-555-0100' and email_consent and not sms_consent and analytics_consent and consent_updated_at is not null) or not exists(select 1 from membership_workflow.applications where id=aid and submitted_payload->'contact'->>'contactName'='Contacto ficticio') then raise exception 'CONTACT_NOT_PERSISTED';end if;
  perform set_config('request.jwt.claims',jsonb_build_object('sub',reviewer,'session_id',s2,'role','authenticated')::text,true);
  set local role authenticated;
+ begin perform public.membership_recover_request(org,'key',false);raise exception 'OTHER_SUBMITTER_ALLOWED';exception when others then if sqlerrm<>'FORBIDDEN' then raise;end if;end;
  begin perform public.membership_review_request(aid,1,'synthetic-evidence');raise exception 'MISSING_RECEIPT_ALLOWED';exception when others then if sqlerrm<>'RECEIPT_NOT_VERIFIED' then raise;end if;end;
  begin perform public.membership_record_verified_receipt(aid,1,'TEST-002','synthetic-evidence',4999);raise exception 'WRONG_AMOUNT_ALLOWED';exception when others then if sqlerrm<>'RECEIPT_NOT_VERIFIED' then raise;end if;end;
  perform public.membership_record_verified_receipt(aid,1,'TEST-002','synthetic-evidence',5000);
