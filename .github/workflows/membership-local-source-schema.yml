@@ -1,0 +1,57 @@
+name: Membership local source schema
+on:
+  pull_request:
+    paths:
+      - 'docs/memberships/legacy-*-candidate.sql'
+      - 'docs/memberships/MEM-10-SOURCE-PACKAGE.md'
+      - 'scripts/build-membership-source-release.mjs'
+      - '.github/workflows/membership-local-source-schema.yml'
+      - 'supabase/migrations/**'
+permissions:
+  contents: read
+concurrency:
+  group: membership-local-source-schema-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  source-schema:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.4.0
+      - name: Generate atomic source package
+        run: node scripts/build-membership-source-release.mjs "$RUNNER_TEMP/source-memberships.sql"
+      - name: Replay repository migrations on local disposable Supabase
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD
+          test -d supabase/migrations
+          mkdir -p "$RUNNER_TEMP/membership-source-local"
+          cd "$RUNNER_TEMP/membership-source-local"
+          supabase init --help >/dev/null
+          supabase init
+          cp -a "$GITHUB_WORKSPACE/supabase/migrations/." supabase/migrations/
+          # Historical module-profile migration depends on the existing system-records DDL.
+          # Replay the repository's original documented DDL only inside the temporary local directory.
+          cp "$GITHUB_WORKSPACE/docs/supabase-system-records.sql" supabase/migrations/202609180000_local_certification_system_records.sql
+          test "$(find supabase/migrations -maxdepth 1 -name '*.sql' | wc -l)" -gt 0
+          supabase db start --help >/dev/null
+          supabase db start
+          export PGHOST=127.0.0.1 PGPORT=54322 PGUSER=postgres PGPASSWORD=postgres PGDATABASE=postgres
+          psql -X -v ON_ERROR_STOP=1 -Atc 'select current_database(), version()'
+          PGOPTIONS='-c instituva.certification_context=local-memberships' psql -X -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/source-memberships.sql"
+          psql -X -v ON_ERROR_STOP=1 -Atc 'select count(*) from membership_finance_private.enrolled_museums; select count(*) from membership_finance_private.receipt_attestations;'
+      - name: Remove disposable local instance
+        if: always()
+        shell: bash
+        run: |
+          if [ -d "$RUNNER_TEMP/membership-source-local/supabase" ]; then
+            cd "$RUNNER_TEMP/membership-source-local"
+            supabase stop --no-backup || true
+          fi

@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import {handleMembershipFinance,isMembershipFinanceKind} from "./membership-finance.mjs";
 import { corsHeaders, errorResponse, json, requirePermission } from "../_shared/security.ts";
 
 const RENTAL_RPC: Record<string, string> = {
@@ -35,6 +36,62 @@ Deno.serve(async (req) => {
     const organizationId = Deno.env.get("INSTITUVA_ORGANIZATION_ID");
     if (!instituvaUrl || !instituvaServiceKey) {
       return json({ error: "Puente Instituva no configurado en el servidor." }, 503);
+    }
+
+    // Read-only certification probe. Never use the historical email-based membership
+    // resolver for the new workflow, and never enable this route in Museo production.
+    if (kind === "membership_ai_summary") {
+      const response=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:{...corsHeaders,"Content-Type":"application/json","Cache-Control":"no-store"}});
+      const sourceUrl=Deno.env.get("SUPABASE_URL");
+      if(sourceUrl!=="https://lonpdmxdvbxuagqxztig.supabase.co"||instituvaUrl!=="https://hjbwgxoboobxhrbxbuzb.supabase.co"||Deno.env.get("MEMBERSHIP_AI_SUMMARY_ENABLED")!=="true")return response({error:"SOURCE_NOT_CERTIFIED"},403);
+      const payload=body.payload;
+      if(!payload||typeof payload!=="object"||Array.isArray(payload)||Object.keys(payload).length!==1||!Number.isInteger(payload.days)||payload.days<1||payload.days>90)return response({error:"INVALID_REQUEST"},400);
+      const authorization=req.headers.get("Authorization");
+      const key=Deno.env.get("SUPABASE_PUBLISHABLE_KEY")||Deno.env.get("SUPABASE_ANON_KEY");
+      if(!authorization?.startsWith("Bearer ")||!key)return response({error:"FORBIDDEN"},403);
+      const caller=createClient(sourceUrl,key,{global:{headers:{Authorization:authorization}},auth:{persistSession:false,autoRefreshToken:false}});
+      const {data:{user},error:userError}=await caller.auth.getUser();
+      if(userError||!user)return response({error:"FORBIDDEN"},403);
+      const {data:context,error:contextError}=await caller.rpc("membership_ai_source_context");
+      const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      if(contextError||!context||context.userId!==user.id||typeof context.museumId!=="string"||!uuid.test(context.museumId))return response({error:"FORBIDDEN"},403);
+      const central=createClient(instituvaUrl,instituvaServiceKey,{auth:{persistSession:false,autoRefreshToken:false}});
+      const {data,error}=await central.rpc("service_bridge_membership_ai_summary",{p_source:"lonpdmxdvbxuagqxztig",p_museum:context.museumId,p_user:user.id,p_days:payload.days});
+      if(error||!data||data.readOnly!==true||data.financialTotalsIncluded!==false)return response({error:"FORBIDDEN"},403);
+      // Explicit fields only; the AI adapter independently validates and projects numeric aggregates.
+      return response({scope:data.scope,asOf:data.asOf,days:data.days,total:data.total,counts:data.counts,byPlan:data.byPlan,financialTotalsIncluded:false,readOnly:true});
+    }
+
+    if (kind === "membership_workflow_readiness") {
+      const source = new URL(Deno.env.get("SUPABASE_URL") || "https://invalid.local").hostname;
+      if (source !== "lonpdmxdvbxuagqxztig.supabase.co") {
+        return json({ state: "blocked", reason: "SOURCE_NOT_CERTIFIED", writeEnabled: false }, 403);
+      }
+      const { profile, user } = await requirePermission(req, "memberships.manage");
+      if (!["active", "activo"].includes(String(profile.status)) || profile.role === "instituva_support" || !profile.museum_id) {
+        return json({ state: "blocked", reason: "IDENTITY_LINK_REQUIRED", writeEnabled: false }, 403);
+      }
+      const central = createClient(instituvaUrl, instituvaServiceKey, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+      const { data, error } = await central.rpc("service_bridge_membership_readiness", {
+        p_museo_project_ref: "lonpdmxdvbxuagqxztig",
+        p_museum_id: profile.museum_id,
+        p_museo_user_id: user.id,
+      });
+      if (error || !data || !["blocked", "eligible_for_certification"].includes(data.state) || data.writeEnabled !== false) {
+        return json({ state: "blocked", reason: "CENTRAL_UNAVAILABLE", writeEnabled: false }, 503);
+      }
+      const reasons = ["SOURCE_NOT_CERTIFIED", "IDENTITY_LINK_REQUIRED", "CENTRAL_PERMISSION_REQUIRED", "WORKFLOW_NOT_ENROLLED", "CENTRAL_SESSION_REQUIRED"];
+      if (!reasons.includes(data.reason)) return json({ state: "blocked", reason: "CENTRAL_UNAVAILABLE", writeEnabled: false }, 503);
+      return json({ state: data.state, reason: data.reason, writeEnabled: false });
+    }
+
+    // Staging-only, separately opted-in. The browser supplies IDs, never financial proof.
+    if (isMembershipFinanceKind(kind)) {
+      return await handleMembershipFinance({kind,body,req,sourceUrl:Deno.env.get("SUPABASE_URL"),instituvaUrl,
+        financeEnabled:Deno.env.get("MEMBERSHIP_FINANCE_LINK_ENABLED"),renewalEnabled:Deno.env.get("MEMBERSHIP_RENEWAL_FINALIZE_ENABLED"),
+        authorize:requirePermission,createCentral:()=>createClient(instituvaUrl,instituvaServiceKey,{auth:{persistSession:false,autoRefreshToken:false}}),corsHeaders});
     }
 
     const financeAction = FINANCE_RPC[kind];

@@ -105,6 +105,7 @@ Deno.serve(async(req:Request)=>{
    historyToken:typeof token==="string"?token:null,actor,client,reader,
    apiKey,
    memoryKey,
+   membershipSummaryEnabled:stageHost&&actor.role!=="instituva_support"&&Deno.env.get("MEMBERSHIP_AI_SUMMARY_ENABLED")==="true",
    commercial:commercial&&commercial.read_only===true?commercial:null
   });
   // Legacy chatbox staging contract: the already-published UI requires these fields.

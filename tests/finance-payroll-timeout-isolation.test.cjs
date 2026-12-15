@@ -48,7 +48,10 @@ for (const role of ["Administrador General", "Director Ejecutivo", "Gerente Admi
   const end = finance.indexOf("    sensitiveGate.init();", start);
   assert.ok(start >= 0 && end > start);
   const elements = new Map();
+  let closes=0,mounts=0;
   const context = {
+    closeMembershipFinance:()=>{closes++;},
+    mountMembershipFinance:async()=>{mounts++;context.closeMembershipFinance=()=>{closes++;};},
     module: {
       dataset: {},
       querySelector(key) {
@@ -81,6 +84,8 @@ for (const role of ["Administrador General", "Director Ejecutivo", "Gerente Admi
   assert.equal(elements.get("[data-finance-loaded]").hidden, false);
   assert.equal(elements.get("[data-finance-exports]").hidden, true);
   assert.equal(context.budgetReady, false);
+  assert.equal(closes,1);
+  assert.equal(mounts,1);
   rejectQuery(new Error("statement timeout"));
   await unlocking;
   const retry = elements.get("[data-finance-retry]");
@@ -94,9 +99,13 @@ for (const role of ["Administrador General", "Director Ejecutivo", "Gerente Admi
   assert.equal(context.budgetReady, !reportCenterEnabled);
   assert.equal(elements.get("[data-finance-exports]").hidden, reportCenterEnabled);
   assert.equal(retry.hidden, true);
+  assert.equal(closes,2);
+  assert.equal(mounts,2);
   context.hasPermission = () => false;
   await retry.click();
   assert.equal(context.locked, true);
+  assert.equal(closes,3);
+  assert.equal(mounts,2);
 });
 
 }

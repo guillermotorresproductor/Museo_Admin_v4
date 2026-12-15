@@ -1,0 +1,12 @@
+"use strict";
+const fs=require("node:fs"),path=require("node:path");
+const root=path.resolve(__dirname,"../..","..");
+const read=p=>fs.readFileSync(path.join(root,p),"utf8");
+const preview="docs/memberships/preview/";
+const catalog=JSON.stringify(JSON.parse(read("docs/memberships/mmpr-program-2026-v1.json"))).replace(/</g,"\\u003c");
+const bundle="const catalog="+catalog+";\nconst domain=(()=>{const module={exports:{}};\n"+read("js/membership-domain.cjs")+"\nreturn module.exports;})();\nconst app=(()=>{const module={exports:{}};const require=(name)=>{if(name!=='./membership-domain.cjs')throw Error('Unsupported module');return domain;};\n"+read("js/membership-application.cjs")+"\nreturn module.exports;})();\n"+ "\nconst intake=(()=>{const module={exports:{}};\n"+read("js/membership-intake-client.cjs")+"\nreturn module.exports;})();\nconst controllerModule=(()=>{const module={exports:{}};const require=(name)=>{if(name==='./membership-intake-client.cjs')return intake;if(name==='./membership-application.cjs')return app;throw Error('Unsupported module');};\n"+read("js/membership-intake-controller.cjs")+"\nreturn module.exports;})();\n"+read(preview+"form.js");
+const marker="/*__BUNDLE__*/";
+const template=read(preview+"form.html");
+if(template.split(marker).length!==2||/<\/script/i.test(bundle))throw Error("Unsafe preview bundle");
+if(!process.argv[2])throw Error("Specify output HTML path");
+fs.writeFileSync(process.argv[2],template.replace(marker,()=>bundle));

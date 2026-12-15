@@ -1,0 +1,7 @@
+# MEM-03 — administrative form and authenticated activation adapter candidate
+
+The form is an isolated browser preview (not the operational module). Build with node docs/memberships/preview/build.cjs /tmp/membership-preview.html and open that file. It uses the exact versioned catalog and domain validation functions, a fixed synthetic date, no credentials, no storage, no network and no activation button. It is not a public registration channel. The catalog remains draft; the preview exercises internal intake only.
+
+The server-only activation gateway accepts only applicationId and revision, requires an independently verified and active server session, derives organization and actor exclusively from that resolver, and invokes the existing private PostgreSQL candidate function in one parameterized statement. It is not deployed; actual JWT/session verification, server-side organization mapping and restricted DB role/connection still require integration with the existing Instituva_App identity architecture. Do not expose a direct SQL or service-role credential to a browser. Existing legacy direct writes are not blocked by this candidate yet.
+
+Browser CI checks the dynamic form, family pricing, consent-safe synthetic submission, founder availability and no network. Gateway CI verifies spoofing resistance and sanitized errors using mocked identity and database; the SQL CI separately verifies transaction behavior. These are not end-to-end authentication tests against hosted Supabase. No production or Development records or grants altered.

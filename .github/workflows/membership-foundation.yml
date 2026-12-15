@@ -1,0 +1,301 @@
+name: Membership foundation synthetic tests
+on:
+  pull_request:
+    paths:
+      - 'docs/memberships/**'
+      - 'js/membership-domain.cjs'
+      - 'tests/membership-domain.test.cjs'
+      - 'js/membership-application.cjs'
+      - 'tests/membership-application.test.cjs'
+      - 'tests/membership-postgres*.sql'
+      - 'tests/membership-intake*.sql'
+      - 'tests/membership-admission*.sql'
+      - 'tests/membership-renewal*.sql'
+      - 'js/membership-intake-client.cjs'
+      - 'tests/membership-intake-client.test.cjs'
+      - 'js/membership-intake-controller.cjs'
+      - 'tests/membership-intake-controller.test.cjs'
+      - 'js/membership-activation-gateway.cjs'
+      - 'tests/membership-activation-gateway.test.cjs'
+      - 'js/membership-session-resolver.cjs'
+      - 'tests/membership-session-resolver.test.cjs'
+      - 'js/membership-rpc-client.cjs'
+      - 'tests/membership-rpc-client.test.cjs'
+      - 'tests/membership-preview-browser.py'
+      - 'tests/membership-public-catalog.test.cjs'
+      - 'tests/membership-public-catalog-browser.py'
+      - 'tests/membership-http*'
+      - 'tests/membership-bridge-readiness.test.sql'
+      - 'tests/membership-finance*'
+      - 'tests/membership-ai-summary.test.sql'
+      - 'tests/membership-ai-source.test.sql'
+      - 'tests/membership-workspace-pagination.test.sql'
+      - 'tests/membership-paired-finance.test.sql'
+      - 'tests/membership-paired-http*'
+      - 'tests/membership-native-auth*'
+      - 'js/membership-finance-reconciliation.cjs'
+      - 'js/services/membership-finance-operator.mjs'
+      - 'supabase/functions/institutional-data-bridge/**'
+      - '.github/workflows/membership-foundation.yml'
+permissions:
+  contents: read
+jobs:
+  catalog-domain:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: node --test tests/membership-domain.test.cjs tests/membership-application.test.cjs tests/membership-activation-gateway.test.cjs tests/membership-session-resolver.test.cjs tests/membership-rpc-client.test.cjs tests/membership-intake-client.test.cjs tests/membership-intake-controller.test.cjs tests/membership-finance-reconciliation.test.cjs tests/membership-public-catalog.test.cjs tests/membership-finance-operator.test.mjs
+  postgres-contract:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: synthetic-ci-only
+          POSTGRES_DB: membership_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      source-postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: synthetic-ci-only
+          POSTGRES_DB: membership_test
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: synthetic-ci-only
+      PGDATABASE: membership_test
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          psql -X -v ON_ERROR_STOP=1 -f tests/membership-postgres-fixtures.sql
+          psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-persistence-candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-activation-guard-candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-session-candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-authenticated-rpc-candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/membership-postgres.test.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/membership-intake-fixtures.sql
+          psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-intake-candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-status-candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-native-workspace-candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-request-recovery-candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-credentials-candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/membership-admission-fixtures.sql
+          psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-admission-candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-family-admission-candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-benefits-candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-founder-candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-corporate-candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-report-candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/membership-renewal-fixtures.sql
+          psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-renewal-intent-candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-renewal-review-candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/membership-intake.test.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/membership-admission-family.test.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/membership-admission-special.test.sql
+          psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-mecenas-agreement-candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/membership-intake-mecenas.test.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/membership-workspace-pagination.test.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/membership-bridge-readiness.test.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/membership-ai-summary.test.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/membership-finance-evidence.test.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/membership-finance-attestation.test.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/membership-finance-link.test.sql
+          sed '/^begin;$/d; /^commit;$/d' docs/memberships/legacy-ai-source-candidate.sql > tests/.membership-ai-source-body.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/membership-ai-source.test.sql
+          rm tests/.membership-ai-source-body.sql
+          psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-renewal-finalization-candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-consent-withdrawal-candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/membership-intake-consent.test.sql
+          psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-application-lifecycle-candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/membership-intake-lifecycle.test.sql
+          psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-finance-target-candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/membership-paired-finance.test.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/membership-renewal-finalization.test.sql
+      - name: Prepare separate disposable source and CENTRAL HTTP endpoints
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -f tests/membership-http-fixtures.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/membership-paired-http-central.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/membership-paired-http-executive.sql
+          PGPORT=5433 psql -X -v ON_ERROR_STOP=1 -f tests/membership-postgres-fixtures.sql
+          PGPORT=5433 psql -X -v ON_ERROR_STOP=1 -f tests/membership-finance-evidence.test.sql
+          PGPORT=5433 psql -X -v ON_ERROR_STOP=1 -f tests/membership-finance-attestation.test.sql
+          PGPORT=5433 psql -X -v ON_ERROR_STOP=1 -f tests/membership-paired-http-source.sql
+          docker run -d --name membership-central-rest --network host \
+            -e PGRST_DB_URI=postgres://membership_ci_authenticator:membership-ci-local-only@127.0.0.1:5432/membership_test \
+            -e PGRST_DB_SCHEMAS=public -e PGRST_DB_ANON_ROLE=anon -e PGRST_SERVER_PORT=3301 \
+            -e PGRST_JWT_SECRET=membership-central-ci-only-key-0000000000000000 postgrest/postgrest:v14.3
+          docker run -d --name membership-source-rest --network host \
+            -e PGRST_DB_URI=postgres://membership_source_authenticator:membership-ci-source-only@127.0.0.1:5433/membership_test \
+            -e PGRST_DB_SCHEMAS=public -e PGRST_DB_ANON_ROLE=anon -e PGRST_SERVER_PORT=3302 \
+            -e PGRST_JWT_SECRET=membership-source-ci-only-key-00000000000000000 postgrest/postgrest:v14.3
+          for i in $(seq 1 30); do
+            if curl --silent --fail http://127.0.0.1:3301/ >/dev/null && curl --silent --fail http://127.0.0.1:3302/ >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - run: python3 tests/membership-paired-http.py
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - run: deno check supabase/functions/institutional-data-bridge/index.ts
+      - if: always()
+        run: docker rm -f membership-central-rest membership-source-rest || true
+  preview-browser:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install playwright==1.56.0
+      - run: python -m playwright install --with-deps --only-shell chromium
+      - run: python tests/membership-preview-browser.py
+      - run: python tests/membership-public-catalog-browser.py
+      - run: python tests/membership-finance-operator-browser.py
+      - run: python tests/membership-finance-gate-browser.py
+      - run: node --check js/app.js && node --check js/config.js
+  signed-http:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: synthetic-ci-only
+          POSTGRES_DB: membership_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: synthetic-ci-only
+      PGDATABASE: membership_test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install disposable contract
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -f tests/membership-postgres-fixtures.sql
+          for f in persistence activation-guard session authenticated-rpc; do
+            psql -X -v ON_ERROR_STOP=1 -f "docs/memberships/organization-${f}-candidate.sql"
+          done
+          psql -X -v ON_ERROR_STOP=1 -f tests/membership-intake-fixtures.sql
+          for f in intake status; do
+            psql -X -v ON_ERROR_STOP=1 -f "docs/memberships/organization-${f}-candidate.sql"
+          done
+          psql -X -v ON_ERROR_STOP=1 -f tests/membership-http-fixtures.sql
+      - name: Start local PostgREST
+        run: |
+          docker run -d --name membership-rest --network host \
+            -e PGRST_DB_URI=postgres://membership_ci_authenticator:membership-ci-local-only@127.0.0.1:5432/membership_test \
+            -e PGRST_DB_SCHEMAS=public \
+            -e PGRST_DB_ANON_ROLE=anon \
+            -e PGRST_SERVER_PORT=3300 \
+            -e PGRST_JWT_SECRET=membership-ci-signing-key-only-2026-000000000 \
+            postgrest/postgrest:v14.3
+          for i in $(seq 1 30); do
+            if curl --silent --fail http://127.0.0.1:3300/ >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          docker logs membership-rest
+          exit 1
+      - run: python3 tests/membership-http.py
+      - if: always()
+        run: docker rm -f membership-rest || true
+
+  native-auth-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: synthetic-ci-only
+          POSTGRES_DB: membership_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: synthetic-ci-only
+      PGDATABASE: membership_test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bootstrap disposable Supabase Auth database
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -f tests/membership-native-auth-bootstrap.sql
+          docker run -d --name membership-native-auth --network host \
+            -e GOTRUE_API_HOST=127.0.0.1 -e GOTRUE_API_PORT=9999 \
+            -e API_EXTERNAL_URL=http://127.0.0.1:9999 \
+            -e GOTRUE_SITE_URL=http://127.0.0.1:9999 \
+            -e GOTRUE_DB_DRIVER=postgres \
+            -e GOTRUE_DB_DATABASE_URL=postgres://supabase_auth_admin:synthetic-ci-auth-only@127.0.0.1:5432/membership_test \
+            -e GOTRUE_DB_NAMESPACE=auth \
+            -e GOTRUE_JWT_SECRET=membership-native-ci-auth-only-key-000000000000000 \
+            -e GOTRUE_JWT_ADMIN_ROLES=service_role -e GOTRUE_JWT_AUD=authenticated \
+            -e GOTRUE_JWT_DEFAULT_GROUP_NAME=authenticated -e GOTRUE_JWT_EXP=600 \
+            -e GOTRUE_DISABLE_SIGNUP=true -e GOTRUE_EXTERNAL_EMAIL_ENABLED=true \
+            -e GOTRUE_MAILER_AUTOCONFIRM=true supabase/gotrue:v2.199.0
+          for i in $(seq 1 60); do
+            if curl --silent --fail http://127.0.0.1:9999/health >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          docker logs membership-native-auth
+          exit 1
+      - name: Install candidate contracts beside actual Auth tables
+        run: |
+          # Only the domain fixture definitions, never synthetic auth tables or synthetic session inserts.
+          sed '/^create role /d; /^create schema auth;/,$d' tests/membership-postgres-fixtures.sql > /tmp/membership-domain-only.sql
+          psql -X -v ON_ERROR_STOP=1 -f /tmp/membership-domain-only.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/membership-native-auth-context.sql
+          for f in persistence activation-guard session authenticated-rpc; do
+            psql -X -v ON_ERROR_STOP=1 -f "docs/memberships/organization-${f}-candidate.sql"
+          done
+          psql -X -v ON_ERROR_STOP=1 -f tests/membership-intake-fixtures.sql
+          for f in intake status; do
+            psql -X -v ON_ERROR_STOP=1 -f "docs/memberships/organization-${f}-candidate.sql"
+          done
+          sed '/^\\ir /,$d' tests/membership-finance-evidence.test.sql > /tmp/membership-source-only.sql
+          psql -X -v ON_ERROR_STOP=1 -f /tmp/membership-source-only.sql
+          psql -X -v ON_ERROR_STOP=1 -f docs/memberships/legacy-finance-evidence-candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -c 'create table public.museums(id uuid primary key)'
+          psql -X -v ON_ERROR_STOP=1 -f docs/memberships/legacy-finance-attestation-candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -c "create role membership_native_authenticator login noinherit password 'membership-native-local-only'; grant anon,authenticated to membership_native_authenticator; grant usage on schema public to anon,authenticated;"
+          docker run -d --name membership-native-rest --network host \
+            -e PGRST_DB_URI=postgres://membership_native_authenticator:membership-native-local-only@127.0.0.1:5432/membership_test \
+            -e PGRST_DB_SCHEMAS=public -e PGRST_DB_ANON_ROLE=anon -e PGRST_SERVER_PORT=3300 \
+            -e PGRST_JWT_SECRET=membership-native-ci-auth-only-key-000000000000000 postgrest/postgrest:v14.3
+          for i in $(seq 1 30); do
+            if curl --silent --fail http://127.0.0.1:3300/ >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          docker logs membership-native-rest
+          exit 1
+      - run: python3 tests/membership-native-auth.py
+      - if: always()
+        run: docker rm -f membership-native-auth membership-native-rest || true
