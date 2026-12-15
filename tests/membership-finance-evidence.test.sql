@@ -2,6 +2,8 @@
 -- Disposable fixture after membership tests. No hosted data or API calls.
 create table public.finance_budget_lines(id uuid primary key,museum_id uuid not null,record_type text not null);
 create table public.finance_movements(id uuid primary key,museum_id uuid not null,budget_line_id uuid not null,occurred_on date not null,amount numeric not null,voided_at timestamptz);
+alter table public.finance_budget_lines add column name text;
+alter table public.finance_movements add column description text;
 create table public.test_finance_access(user_id uuid primary key,museum_id uuid not null,can_read boolean,can_write boolean,admin_module boolean);
 create function public.current_user_museum_id() returns uuid language sql stable security definer set search_path='' as $f$ select museum_id from public.test_finance_access where user_id=auth.uid() $f$;
 create function public.has_permission(text) returns boolean language sql stable security definer set search_path='' as $f$ select case $1 when 'finance.read' then can_read when 'finance.write' then can_write else false end from public.test_finance_access where user_id=auth.uid() $f$;

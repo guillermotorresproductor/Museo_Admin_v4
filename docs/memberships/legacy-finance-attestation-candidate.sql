@@ -113,4 +113,31 @@ create function public.membership_find_finance_attestation(p_movement uuid)
 returns jsonb language sql security invoker set search_path='' as $f$ select membership_finance_private.find_attestation(p_movement) $f$;
 revoke all on function public.membership_find_finance_attestation(uuid) from public,anon,authenticated,service_role;
 grant execute on function public.membership_find_finance_attestation(uuid) to authenticated;
+-- Bounded exact date and amount search. No automatic selection; same-tenant only.
+create function membership_finance_private.search_movements(p_date date,p_cents bigint,p_after uuid default null)
+returns jsonb language plpgsql security definer set search_path='' as $f$
+declare museum uuid; answer jsonb;
+begin
+ museum:=membership_finance_private.require_context();
+ if p_date is null or p_date>(clock_timestamp() at time zone 'America/Puerto_Rico')::date or p_cents is null or p_cents not between 1 and 9007199254740991 then raise exception 'INVALID_SEARCH';end if;
+ with candidates as (
+ select m.id as "movementId",m.occurred_on as "occurredOn",p_cents as "amountCents",
+ left(coalesce(b.name,''),160) as "budgetLine",left(coalesce(m.description,''),200) as description,
+ case when m.voided_at is not null then 'requires_review' when a.id is not null then 'attested' else 'eligible_for_review' end as state
+ from public.finance_movements m join public.finance_budget_lines b on b.museum_id=m.museum_id and b.id=m.budget_line_id
+ left join membership_finance_private.receipt_attestations a on a.museum_id=m.museum_id and a.movement_id=m.id
+ where m.museum_id=museum and m.occurred_on=p_date and m.amount=p_cents::numeric/100 and b.record_type='income'
+ and (m.voided_at is null or a.id is not null) and (p_after is null or m.id>p_after)
+ order by m.id limit 26
+ ), page as (select * from candidates order by "movementId" limit 25)
+ select jsonb_build_object('date',p_date,'amountCents',p_cents,'after',p_after,'rows',coalesce((select jsonb_agg(to_jsonb(q) order by q."movementId") from page q),'[]'::jsonb),
+ 'nextCursor',case when (select count(*) from candidates)>25 then (select "movementId" from page order by "movementId" desc limit 1) else null end) into answer;
+ return answer;
+end $f$;
+revoke all on function membership_finance_private.search_movements(date,bigint,uuid) from public,anon,authenticated,service_role;
+grant execute on function membership_finance_private.search_movements(date,bigint,uuid) to authenticated;
+create function public.membership_search_finance_movements(p_date date,p_cents bigint,p_after uuid default null)
+returns jsonb language sql security invoker set search_path='' as $f$ select membership_finance_private.search_movements(p_date,p_cents,p_after) $f$;
+revoke all on function public.membership_search_finance_movements(date,bigint,uuid) from public,anon,authenticated,service_role;
+grant execute on function public.membership_search_finance_movements(date,bigint,uuid) to authenticated;
 commit;

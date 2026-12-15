@@ -25,6 +25,13 @@ test("exact cents, recovered attestation and no browser proof",async()=>{
  assert.equal(calls.filter(c=>c[0]==="membership_attest_finance_receipt").length,1);
  assert.ok(!calls.some(c=>c[0]==="membership_renewal_finalize"));
 });
+test("search uses exact amount and bounded server page",async()=>{
+ const calls=[];const result={date:"2026-12-14",amountCents:5000,after:null,nextCursor:null,rows:[{movementId:m,occurredOn:"2026-12-14",amountCents:5000,budgetLine:"Partida",description:"Ficticio",state:"eligible_for_review"}]};
+ const api=createOperatorApi({rpc:async(n,args)=>{calls.push([n,args]);return result;},bridge:async()=>{throw Error("NO_BRIDGE");}});
+ assert.equal((await api.search("2026-12-14","50")).rows[0].movementId,m);
+ assert.deepEqual(calls,[["membership_search_finance_movements",{p_date:"2026-12-14",p_cents:5000,p_after:null}]]);
+ result.rows[0].amountCents=5001;await assert.rejects(api.search("2026-12-14","50"),/UNCONFIRMED/);
+});
 test("transport fails closed before network outside authorized staging",async()=>{
  let calls=0;const base={enabled:true,host:"demo.instituva.com",baseUrl:"https://lonpdmxdvbxuagqxztig.supabase.co",allowed:()=>true,headers:async()=>({Authorization:"Bearer synthetic",apikey:"test"}),request:async()=>{calls++;throw Error("NETWORK");}};
  for(const overrides of [{enabled:false},{host:"mmdpr.org"},{baseUrl:"https://kfokfjngozgcwjpzxcsu.supabase.co"},{allowed:()=>false}])await assert.rejects(createTransport({...base,...overrides}).inspect(m),/BLOCKED/);

@@ -13,10 +13,14 @@ with sync_playwright() as p:
       let saved=false;
       window.actions=[];
       const proof={state:'attested',movementId:m,museumId:a,attestationId:a,amountCents:5000,receiptNumber:'R-1',receiptDate:'2026-12-14',evidenceReference:'review-1',currency:'USD'};
-      const api=createOperatorApi({rpc:async(n,args)=>{window.actions.push(n);if(n==='membership_find_finance_attestation')return saved?proof:{state:'not_found',movementId:m};if(n==='membership_finance_movement_evidence')return {state:'eligible_for_review',movementId:m,museumId:a,budgetLineId:a,amountCents:5000,occurredOn:'2026-12-14',receiptMatched:false};if(n==='membership_attest_finance_receipt'){saved=true;return a;}if(n==='membership_finance_attestation_status')return proof;throw Error(n);},bridge:async(k,p)=>{window.actions.push(k);if(k==='membership_finance_target')return {state:'matched',targetId:a,kind:'initial',planCode:'individual',memberNumber:null,amountCents:5000,actions:['link']};return {state:'linked_requires_live_check',linkId:a};}});
+      const api=createOperatorApi({rpc:async(n,args)=>{window.actions.push(n);if(n==='membership_search_finance_movements')return {date:args.p_date,amountCents:args.p_cents,after:args.p_after,nextCursor:null,rows:[{movementId:m,occurredOn:args.p_date,amountCents:args.p_cents,budgetLine:'Partida ficticia',description:'Ingreso ficticio',state:'eligible_for_review'}]};if(n==='membership_find_finance_attestation')return saved?proof:{state:'not_found',movementId:m};if(n==='membership_finance_movement_evidence')return {state:'eligible_for_review',movementId:m,museumId:a,budgetLineId:a,amountCents:5000,occurredOn:'2026-12-14',receiptMatched:false};if(n==='membership_attest_finance_receipt'){saved=true;return a;}if(n==='membership_finance_attestation_status')return proof;throw Error(n);},bridge:async(k,p)=>{window.actions.push(k);if(k==='membership_finance_target')return {state:'matched',targetId:a,kind:'initial',planCode:'individual',memberNumber:null,amountCents:5000,actions:['link']};return {state:'linked_requires_live_check',linkId:a};}});
       mountFinanceOperator(document.querySelector('#root'),api);
     }""")
-    page.fill("[data-movement]","11111111-1111-4111-8111-111111111111")
+    page.fill("[data-search-date]","2026-12-14")
+    page.fill("[data-search-amount]","50")
+    page.click("[data-search]")
+    expect(page.locator("[data-search-result]")).to_contain_text("1 coincidencias")
+    page.select_option("[data-movement]","11111111-1111-4111-8111-111111111111")
     page.click("[data-inspect]")
     expect(page.locator("[data-evidence]")).to_contain_text("50.00")
     for selector,value in [("number","R-1"),("ref","review-1"),("date","2026-12-14"),("amount","50")]:
