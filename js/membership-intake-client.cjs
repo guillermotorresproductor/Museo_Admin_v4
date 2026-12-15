@@ -22,4 +22,12 @@ async function reviewRequest(client,applicationId,revision,evidenceReference){
  if(!validId(applicationId)||!validRevision(revision)||typeof evidenceReference!=="string"||evidenceReference.trim().length<3)throw Error("INVALID_REQUEST");
  return command(client,"membership_review_request",{p_app:applicationId,p_revision:revision,p_reference:evidenceReference},true);
 }
-module.exports={submitRequest,recordVerifiedReceipt,reviewRequest};
+async function getRequestStatus(client,applicationId){
+ if(!validId(applicationId)||typeof client?.rpc!=="function")throw Error("INVALID_REQUEST");
+ let r;try{r=await client.rpc("membership_request_status",{p_app:applicationId});}catch{throw Error("OPERATION_UNCONFIRMED");}
+ if(!r||r.error)throw Error(errors.has(r?.error?.message)?r.error.message:"OPERATION_UNCONFIRMED");
+ const d=r.data;
+ if(!d||d.applicationId!==applicationId||!validRevision(d.revision)||!["pending_review","pending_approval","approved"].includes(d.state)||!Number.isSafeInteger(d.expectedCents)||d.expectedCents<0||!Number.isSafeInteger(d.paidCents)||d.paidCents<0||d.currency!=="USD"||typeof d.receiptVerified!=="boolean")throw Error("OPERATION_UNCONFIRMED");
+ return d;
+}
+module.exports={submitRequest,recordVerifiedReceipt,reviewRequest,getRequestStatus};

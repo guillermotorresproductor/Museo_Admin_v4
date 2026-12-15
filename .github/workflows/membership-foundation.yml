@@ -11,6 +11,8 @@ on:
       - 'tests/membership-intake*.sql'
       - 'js/membership-intake-client.cjs'
       - 'tests/membership-intake-client.test.cjs'
+      - 'js/membership-intake-controller.cjs'
+      - 'tests/membership-intake-controller.test.cjs'
       - 'js/membership-activation-gateway.cjs'
       - 'tests/membership-activation-gateway.test.cjs'
       - 'js/membership-session-resolver.cjs'
@@ -26,7 +28,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: node --test tests/membership-domain.test.cjs tests/membership-application.test.cjs tests/membership-activation-gateway.test.cjs tests/membership-session-resolver.test.cjs tests/membership-rpc-client.test.cjs tests/membership-intake-client.test.cjs
+      - run: node --test tests/membership-domain.test.cjs tests/membership-application.test.cjs tests/membership-activation-gateway.test.cjs tests/membership-session-resolver.test.cjs tests/membership-rpc-client.test.cjs tests/membership-intake-client.test.cjs tests/membership-intake-controller.test.cjs
   postgres-contract:
     runs-on: ubuntu-latest
     services:
@@ -59,6 +61,7 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f tests/membership-postgres.test.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/membership-intake-fixtures.sql
           psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-intake-candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-status-candidate.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/membership-intake.test.sql
   preview-browser:
     runs-on: ubuntu-24.04

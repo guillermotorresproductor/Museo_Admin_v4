@@ -23,6 +23,8 @@ begin
  set local role authenticated;
  begin perform public.membership_submit_request(other,'key','v1','individual','Ficticio','Uno','test@example.invalid',people,contact);raise exception 'CROSS_TENANT_ALLOWED';exception when others then if sqlerrm<>'FORBIDDEN' then raise;end if;end;
  aid:=public.membership_submit_request(org,'key','v1','individual','Ficticio','Uno','test@example.invalid',people,contact);
+ if (public.membership_request_status(aid)->>'paidCents')::integer<>0 or public.membership_request_status(aid)->>'state'<>'pending_review' then raise exception 'STATUS_WRONG';end if;
+ begin perform public.membership_request_status(gen_random_uuid());raise exception 'UNKNOWN_STATUS_ALLOWED';exception when others then if sqlerrm<>'FORBIDDEN' then raise;end if;end;
  if public.membership_submit_request(org,'key','v1','individual','Ficticio','Uno','test@example.invalid',people,contact) is distinct from aid then raise exception 'REPLAY_FAILED';end if;
  begin perform public.membership_submit_request(org,'key','v1','individual','Otro','Uno','test@example.invalid',people,contact);raise exception 'KEY_REUSE_ALLOWED';exception when others then if sqlerrm<>'REQUEST_KEY_CONFLICT' then raise;end if;end;
  begin perform public.membership_submit_request(org,'bad-consent','v1','individual','Ficticio','Uno','test@example.invalid',people,'{"consents":{"email":"true"}}');raise exception 'INVALID_CONSENT_ALLOWED';exception when others then if sqlerrm<>'INVALID_CONSENT' then raise;end if;end;
@@ -36,6 +38,7 @@ begin
  begin perform public.membership_review_request(aid,1,'synthetic-evidence');raise exception 'MISSING_RECEIPT_ALLOWED';exception when others then if sqlerrm<>'RECEIPT_NOT_VERIFIED' then raise;end if;end;
  begin perform public.membership_record_verified_receipt(aid,1,'TEST-002','synthetic-evidence',4999);raise exception 'WRONG_AMOUNT_ALLOWED';exception when others then if sqlerrm<>'RECEIPT_NOT_VERIFIED' then raise;end if;end;
  perform public.membership_record_verified_receipt(aid,1,'TEST-002','synthetic-evidence',5000);
+ if (public.membership_request_status(aid)->>'paidCents')::integer<>5000 or not (public.membership_request_status(aid)->>'receiptVerified')::boolean then raise exception 'RECEIPT_STATUS_WRONG';end if;
  cid:=public.membership_review_request(aid,1,'synthetic-identity-review');
  reset role;
  if not exists(select 1 from executive_cases where id=cid and status='ready_for_approval') then raise exception 'CASE_NOT_READY';end if;
