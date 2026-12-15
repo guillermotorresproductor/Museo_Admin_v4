@@ -226,5 +226,14 @@ begin
  begin perform public.membership_corporate_balance(other,aid);raise exception 'FOREIGN_CORPORATE_ALLOWED';exception when others then if sqlerrm<>'FORBIDDEN' then raise;end if;end;
  reset role;
  if (select count(*) from public.museum_members)<>member_count or (select count(*) from membership_workflow.verified_receipts where application_id=aid)<>1 or (select count(*) from membership_workflow.corporate_fulfillments where application_id=aid)<>3 then raise exception 'CORPORATE_DUPLICATION';end if;
+ -- Read-only report over governed applications, including all approved classifications.
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',reviewer,'session_id',s2,'role','authenticated')::text,true);
+ set local role authenticated;
+ if (public.membership_administrative_report(org,30)->>'total')::integer<>5 or (public.membership_administrative_report(org,30)->'counts'->>'active')::integer<>5 then raise exception 'REPORT_TOTAL_WRONG';end if;
+ if (public.membership_administrative_report(org,30)->>'dueTotal')::integer<>0 then raise exception 'REPORT_DUE_WRONG';end if;
+ if (public.membership_administrative_report(org,30)->>'financialTotalsIncluded')::boolean is distinct from false then raise exception 'REPORT_FINANCE_SCOPE_WRONG';end if;
+ begin perform public.membership_administrative_report(other,30);raise exception 'FOREIGN_REPORT_ALLOWED';exception when others then if sqlerrm<>'FORBIDDEN' then raise;end if;end;
+ begin perform public.membership_administrative_report(org,91);raise exception 'REPORT_UNBOUNDED';exception when others then if sqlerrm<>'INVALID_REPORT_RANGE' then raise;end if;end;
+ reset role;
 end $test$;
 rollback;
