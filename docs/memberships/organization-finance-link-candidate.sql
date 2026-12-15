@@ -76,4 +76,33 @@ begin
 end $f$;
 revoke all on function public.service_bridge_membership_finance_link(text,uuid,uuid,uuid,jsonb) from public,anon,authenticated,service_role;
 grant execute on function public.service_bridge_membership_finance_link(text,uuid,uuid,uuid,jsonb) to service_role;
+-- Revalidate a historical link using fresh evidence from the source native caller.
+-- Never write a cached "reconciled" flag or modify the ledger.
+create function public.service_bridge_membership_finance_recheck(p_source text,p_museum uuid,p_user uuid,p_application uuid,p_proof jsonb)
+returns jsonb language plpgsql security definer set search_path='' as $f$
+declare tenant uuid; actor uuid; n integer; l membership_workflow.finance_links%rowtype; r membership_workflow.verified_receipts%rowtype;
+begin
+ if auth.jwt()->>'role' is distinct from 'service_role' or p_source is distinct from 'lonpdmxdvbxuagqxztig' then raise exception 'FORBIDDEN' using errcode='42501';end if;
+ select count(*),(array_agg(o.organization_id))[1],(array_agg(i.instituva_user_id))[1] into n,tenant,actor
+ from public.museo_organization_links o join public.museo_identity_links i on i.museo_project_ref=o.museo_project_ref and i.organization_id=o.organization_id
+ where o.museo_project_ref=p_source and o.museum_id=p_museum and o.status='active' and i.museo_user_id=p_user and i.status='active';
+ if n<>1 or not exists(select 1 from membership_workflow.enforced_organizations where organization_id=tenant)
+ or not exists(select 1 from auth.users where id=actor and deleted_at is null and (banned_until is null or banned_until<=now()))
+ or not coalesce(public.user_has_organization_permission(actor,tenant,'finance.read'),false)
+ or not coalesce(public.user_has_organization_permission(actor,tenant,'finance.write'),false)
+ or not coalesce(public.user_has_organization_permission(actor,tenant,'memberships.manage'),false)
+ or not coalesce(public.user_credential_gate_open(actor,tenant),false) then raise exception 'FORBIDDEN' using errcode='42501';end if;
+ select * into l from membership_workflow.finance_links where organization_id=tenant and application_id=p_application and source_project=p_source and source_museum=p_museum;
+ if not found then raise exception 'FORBIDDEN' using errcode='42501';end if;
+ select * into r from membership_workflow.verified_receipts where organization_id=tenant and application_id=l.application_id and revision=l.receipt_revision;
+ if not found or p_proof->>'state' is distinct from 'attested' or p_proof->>'museumId' is distinct from p_museum::text
+ or p_proof->>'attestationId' is distinct from l.attestation_id::text or p_proof->>'movementId' is distinct from l.movement_id::text
+ or p_proof->>'receiptNumber' is distinct from l.receipt_number or p_proof->>'evidenceReference' is distinct from r.source_reference
+ or p_proof->>'currency' is distinct from r.currency or p_proof->'amountCents' is distinct from to_jsonb(l.amount_cents) then
+ return jsonb_build_object('linkId',l.id,'state','requires_review');
+ end if;
+ return jsonb_build_object('linkId',l.id,'state','verified_at_check','checkedAt',clock_timestamp());
+end $f$;
+revoke all on function public.service_bridge_membership_finance_recheck(text,uuid,uuid,uuid,jsonb) from public,anon,authenticated,service_role;
+grant execute on function public.service_bridge_membership_finance_recheck(text,uuid,uuid,uuid,jsonb) to service_role;
 commit;

@@ -65,7 +65,7 @@ Deno.serve(async (req) => {
     }
 
     // Staging-only, separately opted-in. The browser supplies IDs, never financial proof.
-    if (kind === "membership_finance_link") {
+    if (kind === "membership_finance_link" || kind === "membership_finance_recheck") {
       const source = new URL(Deno.env.get("SUPABASE_URL") || "https://invalid.local").hostname;
       if (source !== "lonpdmxdvbxuagqxztig.supabase.co" ||
           new URL(instituvaUrl).hostname !== "hjbwgxoboobxhrbxbuzb.supabase.co" ||
@@ -85,12 +85,16 @@ Deno.serve(async (req) => {
       if (proofError || !proof || proof.attestationId !== payload.attestationId || proof.museumId !== profile.museum_id) {
         return json({ state: "blocked", reason: "FINANCE_EVIDENCE_UNAVAILABLE" }, 403);
       }
-      if (proof.state !== "attested") return json({ state: "requires_review" }, 409);
+      if (kind === "membership_finance_link" && proof.state !== "attested") return json({ state: "requires_review" }, 409);
       const central = createClient(instituvaUrl, instituvaServiceKey, { auth: { persistSession: false, autoRefreshToken: false } });
-      const { data, error } = await central.rpc("service_bridge_membership_finance_link", {
+      const { data, error } = await central.rpc(kind === "membership_finance_recheck" ? "service_bridge_membership_finance_recheck" : "service_bridge_membership_finance_link", {
         p_source: "lonpdmxdvbxuagqxztig", p_museum: profile.museum_id, p_user: user.id,
         p_application: payload.applicationId, p_proof: proof,
       });
+      if (kind === "membership_finance_recheck" && !error && data && typeof data.linkId === "string" && uuid.test(data.linkId)) {
+        if (data.state === "requires_review") return json({ state: data.state, linkId: data.linkId });
+        if (data.state === "verified_at_check" && typeof data.checkedAt === "string" && Number.isFinite(Date.parse(data.checkedAt))) return json({ state: data.state, linkId: data.linkId, checkedAt: data.checkedAt });
+      }
       if (error || data?.state !== "linked_requires_live_check" || typeof data.linkId !== "string" || !uuid.test(data.linkId)) {
         return json({ state: "blocked", reason: "LINK_UNCONFIRMED" }, error?.code === "PT409" ? 409 : 403);
       }

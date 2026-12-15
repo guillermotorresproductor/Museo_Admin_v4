@@ -34,6 +34,9 @@ begin
  result:=public.service_bridge_membership_finance_link(stage,museum,src,app,proof);
  if result->>'state'<>'linked_requires_live_check' or public.service_bridge_membership_finance_link(stage,museum,src,app,proof) is distinct from result then raise exception 'REPLAY_FAILED';end if;
  begin perform public.service_bridge_membership_finance_link(stage,museum,src,app,proof||jsonb_build_object('movementId',gen_random_uuid()));raise exception 'REPLACEMENT_ALLOWED';exception when sqlstate 'PT409' then null;end;
+ if public.service_bridge_membership_finance_recheck(stage,museum,src,app,proof)->>'state'<>'verified_at_check' then raise exception 'RECHECK_FAILED';end if;
+ if public.service_bridge_membership_finance_recheck(stage,museum,src,app,proof||'{"state":"requires_review"}')->>'state'<>'requires_review' then raise exception 'VOID_NOT_DETECTED';end if;
+ if public.service_bridge_membership_finance_recheck(stage,museum,src,app,proof||jsonb_build_object('attestationId',gen_random_uuid()))->>'state'<>'requires_review' then raise exception 'FOREIGN_PROOF_ALLOWED';end if;
  if (select count(*) from membership_workflow.finance_links)<>1 or (select count(*) from public.membership_audit_logs where member_id=member)<>1 then raise exception 'DUPLICATE_LINK';end if;
  if (select amount_paid from public.museum_members where id=member)<>50 then raise exception 'MEMBER_CHANGED';end if;
 end $test$;
