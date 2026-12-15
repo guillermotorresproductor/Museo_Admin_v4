@@ -110,7 +110,7 @@ Deno.serve(async (req) => {
       return json({state:data.state,historyId:data.historyId,startDate:data.startDate,expirationDate:data.expirationDate});
     }
 
-    if (kind === "membership_finance_link" || kind === "membership_finance_recheck") {
+    if (kind === "membership_finance_link" || kind === "membership_finance_recheck" || kind === "membership_finance_target") {
       const source = new URL(Deno.env.get("SUPABASE_URL") || "https://invalid.local").hostname;
       if (source !== "lonpdmxdvbxuagqxztig.supabase.co" ||
           new URL(instituvaUrl).hostname !== "hjbwgxoboobxhrbxbuzb.supabase.co" ||
@@ -120,9 +120,9 @@ Deno.serve(async (req) => {
       const payload = body.payload;
       const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
       if (!payload || typeof payload !== "object" || Array.isArray(payload) ||
-          Object.keys(payload).length !== 2 || typeof payload.applicationId !== "string" ||
-          typeof payload.attestationId !== "string" || !uuid.test(payload.applicationId) ||
-          !uuid.test(payload.attestationId)) throw new Error("INVALID_REQUEST");
+          typeof payload.attestationId !== "string" || !uuid.test(payload.attestationId) ||
+          (kind === "membership_finance_target" ? Object.keys(payload).length !== 1 :
+           Object.keys(payload).length !== 2 || typeof payload.applicationId !== "string" || !uuid.test(payload.applicationId))) throw new Error("INVALID_REQUEST");
       const { profile, user, caller } = await requirePermission(req, "finance.write");
       if (!["active", "activo"].includes(String(profile.status)) || profile.role === "instituva_support" || !profile.museum_id) throw new Error("FORBIDDEN");
       // Existing native RPC checks finance.read/write, module, live session, enrollment and ledger.
@@ -132,6 +132,14 @@ Deno.serve(async (req) => {
       }
       if (kind === "membership_finance_link" && proof.state !== "attested") return json({ state: "requires_review" }, 409);
       const central = createClient(instituvaUrl, instituvaServiceKey, { auth: { persistSession: false, autoRefreshToken: false } });
+      if (kind === "membership_finance_target") {
+        const {data,error}=await central.rpc("service_bridge_membership_finance_target",{p_source:"lonpdmxdvbxuagqxztig",p_museum:profile.museum_id,p_user:user.id,p_proof:proof});
+        const response=(value:unknown,status=200)=>new Response(JSON.stringify(value),{status,headers:{...corsHeaders,"Content-Type":"application/json","Cache-Control":"no-store"}});
+        if(error||!data)return response({state:"blocked"},403);
+        if(["not_found","requires_review","completed"].includes(data.state))return response({state:data.state});
+        if(data.state!=="matched"||!uuid.test(data.targetId)||!["initial","renewal"].includes(data.kind)||typeof data.planCode!=="string"||!(data.memberNumber===null||typeof data.memberNumber==="string")||!Number.isSafeInteger(data.amountCents)||data.amountCents<=0||!Array.isArray(data.actions)||data.actions.length>1||data.actions.some((a:unknown)=>!["link","recheck","renewal"].includes(String(a))))return response({state:"blocked"},403);
+        return response({state:data.state,targetId:data.targetId,kind:data.kind,planCode:data.planCode,memberNumber:data.memberNumber,amountCents:data.amountCents,actions:data.actions});
+      }
       const { data, error } = await central.rpc(kind === "membership_finance_recheck" ? "service_bridge_membership_finance_recheck" : "service_bridge_membership_finance_link", {
         p_source: "lonpdmxdvbxuagqxztig", p_museum: profile.museum_id, p_user: user.id,
         p_application: payload.applicationId, p_proof: proof,

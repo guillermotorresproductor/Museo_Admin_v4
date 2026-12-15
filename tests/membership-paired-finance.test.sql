@@ -40,8 +40,12 @@ begin
  proof:=public.membership_finance_attestation_status(attestation);
  reset role;
  perform set_config('request.jwt.claims','{"role":"service_role"}',true);
+ if public.service_bridge_membership_finance_target('lonpdmxdvbxuagqxztig',museum,source_actor,proof)->>'targetId' is distinct from a::text or public.service_bridge_membership_finance_target('lonpdmxdvbxuagqxztig',museum,source_actor,proof)->'actions' is distinct from '["link"]'::jsonb then raise exception 'TARGET_LOOKUP_FAILED';end if;
+ if public.service_bridge_membership_finance_target('lonpdmxdvbxuagqxztig',museum,source_actor,proof||'{"amountCents":4999}')->>'state'<>'not_found' then raise exception 'WRONG_AMOUNT_TARGET';end if;
+ begin perform public.service_bridge_membership_finance_target('lonpdmxdvbxuagqxztig',museum,gen_random_uuid(),proof);raise exception 'UNMAPPED_TARGET';exception when insufficient_privilege then null;end;
  link:=public.service_bridge_membership_finance_link('lonpdmxdvbxuagqxztig',museum,source_actor,a,proof);
  if link->>'state'<>'linked_requires_live_check' or public.service_bridge_membership_finance_recheck('lonpdmxdvbxuagqxztig',museum,source_actor,a,proof)->>'state'<>'verified_at_check' then raise exception 'PAIR_LINK_FAILED';end if;
+ if public.service_bridge_membership_finance_target('lonpdmxdvbxuagqxztig',museum,source_actor,proof)->'actions' is distinct from '["recheck"]'::jsonb then raise exception 'LINK_TARGET_FAILED';end if;
  -- Synthetic executive decision; canonical hosted implementation still needs full-stack validation.
  update public.executive_cases set status='approved' where id=cid;
  insert into public.executive_decisions values(gen_random_uuid(),org,cid,'approve',executive,'approved',clock_timestamp());

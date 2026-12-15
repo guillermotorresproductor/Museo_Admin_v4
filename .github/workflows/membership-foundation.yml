@@ -97,8 +97,9 @@ jobs:
           sed '/^begin;$/d; /^commit;$/d' docs/memberships/legacy-ai-source-candidate.sql > tests/.membership-ai-source-body.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/membership-ai-source.test.sql
           rm tests/.membership-ai-source-body.sql
-          psql -X -v ON_ERROR_STOP=1 -f tests/membership-paired-finance.test.sql
           psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-renewal-finalization-candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-finance-target-candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/membership-paired-finance.test.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/membership-renewal-finalization.test.sql
   preview-browser:
     runs-on: ubuntu-24.04

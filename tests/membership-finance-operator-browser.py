@@ -13,7 +13,7 @@ with sync_playwright() as p:
       let saved=false;
       window.actions=[];
       const proof={state:'attested',movementId:m,museumId:a,attestationId:a,amountCents:5000,receiptNumber:'R-1',receiptDate:'2026-12-14',evidenceReference:'review-1',currency:'USD'};
-      const api=createOperatorApi({rpc:async(n,args)=>{window.actions.push(n);if(n==='membership_find_finance_attestation')return saved?proof:{state:'not_found',movementId:m};if(n==='membership_finance_movement_evidence')return {state:'eligible_for_review',movementId:m,museumId:a,budgetLineId:a,amountCents:5000,occurredOn:'2026-12-14',receiptMatched:false};if(n==='membership_attest_finance_receipt'){saved=true;return a;}if(n==='membership_finance_attestation_status')return proof;throw Error(n);},bridge:async(k,p)=>{window.actions.push(k);return {state:'linked_requires_live_check',linkId:a};}});
+      const api=createOperatorApi({rpc:async(n,args)=>{window.actions.push(n);if(n==='membership_find_finance_attestation')return saved?proof:{state:'not_found',movementId:m};if(n==='membership_finance_movement_evidence')return {state:'eligible_for_review',movementId:m,museumId:a,budgetLineId:a,amountCents:5000,occurredOn:'2026-12-14',receiptMatched:false};if(n==='membership_attest_finance_receipt'){saved=true;return a;}if(n==='membership_finance_attestation_status')return proof;throw Error(n);},bridge:async(k,p)=>{window.actions.push(k);if(k==='membership_finance_target')return {state:'matched',targetId:a,kind:'initial',planCode:'individual',memberNumber:null,amountCents:5000,actions:['link']};return {state:'linked_requires_live_check',linkId:a};}});
       mountFinanceOperator(document.querySelector('#root'),api);
     }""")
     page.fill("[data-movement]","11111111-1111-4111-8111-111111111111")
@@ -24,7 +24,8 @@ with sync_playwright() as p:
     page.check("[data-confirm]")
     page.click("[data-save]")
     expect(page.locator("[data-message]")).to_contain_text("No se ha creado un ingreso")
-    page.fill("[data-target]","33333333-3333-4333-8333-333333333333")
+    page.click("[data-find]")
+    expect(page.locator("[data-target]")).to_contain_text("individual")
     page.check("[data-confirm-link]")
     page.click("[data-execute]")
     expect(page.locator("[data-message]")).to_contain_text("Vínculo registrado")

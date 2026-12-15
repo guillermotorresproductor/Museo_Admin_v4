@@ -6,7 +6,7 @@ const evidence={state:"eligible_for_review",movementId:m,museumId:museum,budgetL
 const proof={state:"attested",attestationId:a,movementId:m,museumId:museum,amountCents:5000,currency:"USD",receiptNumber:"R-1",receiptDate:"2026-12-14",evidenceReference:"review-1"};
 test("exact cents, recovered attestation and no browser proof",async()=>{
  const calls=[];let saved=false,voided=false;
- const api=createOperatorApi({rpc:async(name,args)=>{calls.push([name,args]);if(name==="membership_find_finance_attestation")return saved?{...proof,state:voided?"requires_review":"attested"}:{state:"not_found",movementId:m};if(name==="membership_finance_movement_evidence")return evidence;if(name==="membership_attest_finance_receipt"){saved=true;return a;}if(name==="membership_finance_attestation_status")return {...proof,state:voided?"requires_review":"attested"};throw Error(name);},bridge:async(kind,payload)=>{calls.push([kind,payload]);return {state:kind==="membership_finance_recheck"?"requires_review":"linked_requires_live_check",linkId:a};}});
+ const api=createOperatorApi({rpc:async(name,args)=>{calls.push([name,args]);if(name==="membership_find_finance_attestation")return saved?{...proof,state:voided?"requires_review":"attested"}:{state:"not_found",movementId:m};if(name==="membership_finance_movement_evidence")return evidence;if(name==="membership_attest_finance_receipt"){saved=true;return a;}if(name==="membership_finance_attestation_status")return {...proof,state:voided?"requires_review":"attested"};throw Error(name);},bridge:async(kind,payload)=>{calls.push([kind,payload]);if(kind==="membership_finance_target")return {state:"matched",targetId:target,kind:"initial",planCode:"individual",memberNumber:null,amountCents:5000,actions:["link"]};return {state:kind==="membership_finance_recheck"?"requires_review":"linked_requires_live_check",linkId:a};}});
  assert.equal(parseAmount("50.01"),5001);assert.throws(()=>parseAmount("50.001"));assert.throws(()=>parseAmount("0"));
  const inspected=await api.inspect(m);
  const input={number:"R-1",reference:"review-1",receiptDate:"2026-12-14",amount:"50",confirmed:true};
@@ -14,6 +14,8 @@ test("exact cents, recovered attestation and no browser proof",async()=>{
  await assert.rejects(api.attest(inspected,{...input,confirmed:false}),/INVALID/);
  const confirmed=await api.attest(inspected,input);
  assert.equal(confirmed.attestationId,a);assert.deepEqual(await api.inspect(m),confirmed);
+ assert.equal((await api.target(confirmed)).targetId,target);
+ assert.deepEqual(calls.at(-1),["membership_finance_target",{attestationId:a}]);
  await assert.rejects(api.act("link",target,confirmed,false),/INVALID/);
  assert.equal((await api.act("link",target,confirmed,true)).state,"linked_requires_live_check");
  assert.deepEqual(calls.at(-1),["membership_finance_link",{applicationId:target,attestationId:a}]);

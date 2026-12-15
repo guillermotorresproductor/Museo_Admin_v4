@@ -43,8 +43,11 @@ begin
  begin perform public.service_bridge_membership_finalize_renewal('lonpdmxdvbxuagqxztig',museum,src,intent,proof);raise exception 'MOVEMENT_REUSED';exception when sqlstate 'PT409' then null;end;
  if (select to_jsonb(m) from public.museum_members m where id=member) is distinct from snapshot then raise exception 'FAILED_RENEWAL_CHANGED_MEMBER';end if;
  movement:=gen_random_uuid();proof:=proof||jsonb_build_object('movementId',movement);
+ if public.service_bridge_membership_finance_target('lonpdmxdvbxuagqxztig',museum,src,proof)->>'targetId' is distinct from intent::text or public.service_bridge_membership_finance_target('lonpdmxdvbxuagqxztig',museum,src,proof)->'actions' is distinct from '["renewal"]'::jsonb then raise exception 'RENEWAL_TARGET_FAILED';end if;
  result:=public.service_bridge_membership_finalize_renewal('lonpdmxdvbxuagqxztig',museum,src,intent,proof);
  if result->>'state'<>'renewed' or public.service_bridge_membership_finalize_renewal('lonpdmxdvbxuagqxztig',museum,src,intent,proof) is distinct from result then raise exception 'RENEWAL_REPLAY_FAILED';end if;
+ if public.service_bridge_membership_finance_target('lonpdmxdvbxuagqxztig',museum,src,proof)->>'state'<>'completed' then raise exception 'COMPLETED_TARGET_FAILED';end if;
+ if public.service_bridge_membership_finance_target('lonpdmxdvbxuagqxztig',museum,src,proof||'{"state":"requires_review"}')->>'state'<>'requires_review' then raise exception 'VOID_COMPLETION_TARGET_FAILED';end if;
  if (select count(*) from public.membership_renewals where member_id=member)<>1 or (select count(*) from membership_workflow.renewal_completions where intent_id=intent)<>1 then raise exception 'RENEWAL_DUPLICATED';end if;
  if not exists(select 1 from public.museum_members m where id=member and member_number='MEM-OLD-001' and municipal_receipt_number='ORIGINAL-RECEIPT' and amount_paid=50 and start_date=today and expiration_date=(today+interval '1 year')::date-1) then raise exception 'MEMBER_RENEWAL_WRONG';end if;
  begin update public.membership_renewals set amount_paid=99 where member_id=member;raise exception 'DIRECT_HISTORY_EDIT';exception when others then if sqlerrm<>'RENEWAL_HISTORY_IMMUTABLE' then raise;end if;end;
