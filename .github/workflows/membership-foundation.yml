@@ -22,6 +22,7 @@ on:
       - 'js/membership-rpc-client.cjs'
       - 'tests/membership-rpc-client.test.cjs'
       - 'tests/membership-preview-browser.py'
+      - 'tests/membership-public-catalog.test.cjs'
       - 'tests/membership-http*'
       - 'tests/membership-bridge-readiness.test.sql'
       - 'tests/membership-finance*'
@@ -35,7 +36,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: node --test tests/membership-domain.test.cjs tests/membership-application.test.cjs tests/membership-activation-gateway.test.cjs tests/membership-session-resolver.test.cjs tests/membership-rpc-client.test.cjs tests/membership-intake-client.test.cjs tests/membership-intake-controller.test.cjs tests/membership-finance-reconciliation.test.cjs
+      - run: node --test tests/membership-domain.test.cjs tests/membership-application.test.cjs tests/membership-activation-gateway.test.cjs tests/membership-session-resolver.test.cjs tests/membership-rpc-client.test.cjs tests/membership-intake-client.test.cjs tests/membership-intake-controller.test.cjs tests/membership-finance-reconciliation.test.cjs tests/membership-public-catalog.test.cjs
   postgres-contract:
     runs-on: ubuntu-latest
     services:
