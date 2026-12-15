@@ -12,6 +12,8 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 
 BASE = "http://127.0.0.1:3300"
 SECRET = b"membership-ci-signing-key-only-2026-000000000"
@@ -57,6 +59,17 @@ def db(sql):
     assert os.environ.get("PGHOST")=="127.0.0.1" and os.environ.get("PGDATABASE")=="membership_test"
     subprocess.run(["psql","-X","-v","ON_ERROR_STOP=1","-c",sql],check=True)
 
+def simultaneous(call):
+    # Two real local HTTP requests, synchronized before sending.
+    barrier = Barrier(2, timeout=5)
+    def run():
+        barrier.wait()
+        return ok(call())
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results=list(pool.map(lambda _: run(),range(2)))
+    assert results[0]==results[1],results
+    return results[0]
+
 clerk,reviewer,executive=token(1),token(2),token(3)
 args={"p_org":ORG,"p_key":"signed-http","p_version":"v1","p_code":"individual",
       "p_first":"Persona","p_last":"Ficticia","p_email":"test@example.invalid",
@@ -67,14 +80,23 @@ denied(rpc("membership_submit_request",args,token(1,key=b"wrong-key-not-the-test
 denied(rpc("membership_submit_request",args,token(1,expiry=int(time.time())-120)))
 denied(rpc("membership_submit_request",args,token(1,session=sid(2))),"FORBIDDEN")
 denied(rpc("membership_submit_request",{**args,"p_org":OTHER},clerk),"FORBIDDEN")
-a=str(uuid.UUID(ok(rpc("membership_submit_request",args,clerk))))
+a=str(uuid.UUID(simultaneous(lambda: rpc("membership_submit_request",args,clerk))))
 assert ok(rpc("membership_submit_request",args,clerk))==a
 status=ok(rpc("membership_request_status",{"p_app":a},clerk))
 assert status["state"]=="pending_review" and status["paidCents"]==0
 receipt={"p_app":a,"p_revision":1,"p_number":"HTTP-001","p_source":"synthetic","p_cents":5000}
 denied(rpc("membership_record_verified_receipt",receipt,clerk),"FORBIDDEN")
-ok(rpc("membership_record_verified_receipt",receipt,reviewer))
-c=str(uuid.UUID(ok(rpc("membership_review_request",{"p_app":a,"p_revision":1,"p_reference":"synthetic"},reviewer))))
+simultaneous(lambda: rpc("membership_record_verified_receipt",receipt,reviewer))
+denied(rpc("membership_record_verified_receipt",{**receipt,"p_number":"HTTP-OTHER"},reviewer),"RECEIPT_REPLAY_CONFLICT")
+review_args={"p_app":a,"p_revision":1,"p_reference":"synthetic"}
+c=str(uuid.UUID(simultaneous(lambda: rpc("membership_review_request",review_args,reviewer))))
+denied(rpc("membership_review_request",{**review_args,"p_reference":"different"},reviewer),"REVIEW_REPLAY_CONFLICT")
+db(f"""do $$ begin
+ if (select count(*) from membership_workflow.applications where organization_id='{ORG}')<>1
+ or (select count(*) from membership_workflow.verified_receipts where application_id='{a}')<>1
+ or (select count(*) from public.executive_cases where organization_id='{ORG}')<>1
+ then raise exception 'HTTP_CONCURRENT_DUPLICATION'; end if;
+end $$;""")
 # Synthetic decision only: canonical real decision was separately tested on the hosted branch.
 db(f"update public.executive_cases set status='approved' where id='{c}'; insert into public.executive_decisions values(gen_random_uuid(),'{ORG}','{c}','approve','{uid(3)}','approved',clock_timestamp());")
 activate={"p_application":a,"p_revision":2}
@@ -91,4 +113,4 @@ db(f"delete from auth.sessions where id='{sid(1)}';")
 denied(rpc("membership_request_status",{"p_app":a},clerk),"FORBIDDEN")
 # No direct private schema exposure.
 denied(http("/applications",jwt=executive))
-print("Signed HTTP: signature, expiry, session binding, tenant isolation, receipt authorization, activation, replay and revocation passed.")
+print("Signed HTTP: signature, expiry, session binding, tenant isolation, concurrent intake/receipt/review, activation, replay and revocation passed.")
