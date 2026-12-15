@@ -1,6 +1,24 @@
 const $=id=>document.getElementById(id);
 const form=$("request"),today="2099-01-01"; // fixed synthetic clock, never used for actual eligibility
-let requirements;
+let requirements,submitting=false;
+const supported=new Set(["individual","familiar","pequenos-melomanos","cortesia-anual"]);
+const syntheticRequests=new Map(),syntheticStatuses=new Map();
+let sequence=0;
+const simulatedClient={async rpc(name,args){
+ if(name==="membership_submit_request"){
+  if(!supported.has(args.p_code))return {error:{message:"PLAN_NOT_ENABLED"}};
+  const old=syntheticRequests.get(args.p_key);
+  if(old)return {data:old};
+  const id="00000000-0000-4000-8000-"+String(++sequence).padStart(12,"0");
+  const expectedCents=domain.quote(catalog,args.p_code,{children:args.p_code==="pequenos-melomanos"?args.p_beneficiaries.length:1});
+  syntheticRequests.set(args.p_key,id);
+  syntheticStatuses.set(id,{applicationId:id,revision:1,state:"pending_review",planCode:args.p_code,expectedCents,paidCents:0,currency:"USD",receiptVerified:false});
+  return {data:id};
+ }
+ if(name==="membership_request_status")return {data:syntheticStatuses.get(args.p_app)||null};
+ return {error:{message:"FORBIDDEN"}};
+}};
+const controller=controllerModule.createIntakeController({client:simulatedClient,organizationId:"00000000-0000-4000-8000-000000000001",catalog,today,makeRequestKey:()=>"preview-"+crypto.randomUUID()});
 const money=cents=>new Intl.NumberFormat("es-PR",{style:"currency",currency:"USD"}).format(cents/100);
 const option=(value,label)=>{const e=document.createElement("option");e.value=value;e.textContent=label;return e;};
 const msg=(text,error=false)=>{$("message").textContent=text;$("message").className="message "+(error?"error":"success");};
@@ -37,22 +55,29 @@ function updatePlan(){
  requirements=app.formRequirements(catalog,$("plan").value);
  $("holder-kind").replaceChildren(...requirements.holderKinds.map(k=>option(k,k==="organization"?"Organización":"Persona")));
  $("custom-wrap").hidden=!requirements.negotiatedAmountRequired;$("custom").required=requirements.negotiatedAmountRequired;$("custom").value="";
- const allowed=domain.canOffer(catalog,$("plan").value,{date:today});
+ const allowed=domain.canOffer(catalog,$("plan").value,{date:today})&&supported.has($("plan").value);
  $("submit").disabled=!allowed;
- $("rules").textContent=[requirements.receiptRequired?"Requiere recibo oficial verificado.":"Cortesía interna: requiere aprobación.",requirements.eligibilityVerificationRequired?"Requiere verificar elegibilidad.":"",requirements.guardianRequired?"Contacto tutor obligatorio.":"",!allowed?"Clasificación no disponible hasta definir el período inaugural.":""].filter(Boolean).join(" ");
+ $("rules").textContent=[requirements.receiptRequired?"Requiere recibo oficial verificado.":"Cortesía interna: requiere aprobación.",requirements.eligibilityVerificationRequired?"Requiere verificar elegibilidad.":"",requirements.guardianRequired?"Contacto tutor obligatorio.":"",!allowed?"Clasificación disponible para consulta; alta aún no habilitada en este piloto.":""].filter(Boolean).join(" ");
  $("beneficiary-hint").textContent=requirements.groups?"Hasta "+requirements.groups+" grupos familiares; máximo 2 adultos y 3 menores por grupo (regla propuesta).":requirements.beneficiaryMode==="children"?"Primer niño $20; hermanos adicionales $15; verificar edad y tutela.":requirements.beneficiaryMode==="agreement"?"Beneficios y beneficiarios sujetos a convenio aprobado.":"Un beneficiario individual.";
  $("beneficiaries").replaceChildren();
  if(!["corporate_families","agreement"].includes(requirements.beneficiaryMode))addRow();
  updateAdd();updateQuote();msg("");
 }
 for(const p of catalog.plans)$("plan").append(option(p.code,p.name));
-$("plan").value="individual";$("start").value=today;$("start").min=today;updatePlan();
+$("plan").value="individual";updatePlan();
 $("plan").addEventListener("change",updatePlan);$("add").addEventListener("click",addRow);$("custom").addEventListener("input",updateQuote);
-form.addEventListener("reset",()=>queueMicrotask(()=>{$("plan").value="individual";$("start").value=today;updatePlan();}));
-form.addEventListener("submit",event=>{
+form.addEventListener("reset",()=>queueMicrotask(()=>{$("plan").value="individual";$("confirmed").hidden=true;updatePlan();}));
+form.addEventListener("submit",async event=>{
  event.preventDefault();
+ if(submitting||!supported.has($("plan").value))return;
+ submitting=true;$("submit").disabled=true;$("confirmed").hidden=true;
  try{
-  const data=app.normalizeRequest(catalog,{planCode:$("plan").value,holder:{kind:$("holder-kind").value,name:$("holder").value,contactName:$("contact").value,email:$("email").value,phone:$("phone").value},beneficiaries:entries(),requestedStart:$("start").value,consents:{email:$("email-consent").checked,sms:$("sms-consent").checked,analytics:$("analytics-consent").checked},customCents:cents()},today);
-  msg("Solicitud ficticia válida · "+money(data.amountCents)+" · "+data.beneficiaries.length+" beneficiario(s). No se guardó información.");
- }catch(e){const labels={INVALID_FAMILY_SIZE:"Verifique la composición familiar.",DUPLICATE_BENEFICIARY:"Hay beneficiarios duplicados.",INVALID_CHILD_GROUP:"Verifique los niños registrados.",INVALID_INDIVIDUAL:"Se requiere un beneficiario válido.",PLAN_UNAVAILABLE:"Clasificación no disponible.",CUSTOM_AGREEMENT_REQUIRED:"Indique la aportación negociada autorizada."};msg(labels[e.message]||"Revise los campos y requisitos de la solicitud.",true);}
+  const r=await controller.submit({firstName:$("holder").value,lastName:$("surname").value,contactName:$("contact").value,email:$("email").value,phone:$("phone").value,planCode:$("plan").value,beneficiaries:entries(),consents:{email:$("email-consent").checked,sms:$("sms-consent").checked,analytics:$("analytics-consent").checked}});
+  $("server-state").textContent=r.status.state==="pending_review"?"Pendiente de revisión":r.status.state;
+  $("server-price").textContent=money(r.status.expectedCents);
+  $("server-paid").textContent=money(r.status.paidCents);
+  $("confirmed").hidden=false;
+  msg(r.priceChanged?"Discrepancia de precio: requiere revisión.":"Solicitud ficticia confirmada. No se guardó información.");
+ }catch(e){const labels={INVALID_FAMILY_SIZE:"Verifique la composición familiar.",DUPLICATE_BENEFICIARY:"Hay beneficiarios duplicados.",INVALID_CHILD_GROUP:"Verifique los niños registrados.",INVALID_INDIVIDUAL:"Se requiere un beneficiario válido.",PLAN_UNAVAILABLE:"Clasificación no disponible.",OPERATION_UNCONFIRMED:"Operación sin confirmar. No cree otra solicitud.",UNRESOLVED_REQUEST:"Resuelva la solicitud anterior antes de editarla."};msg(labels[e.message]||"Revise los campos y requisitos de la solicitud.",true);}
+ finally{submitting=false;$("submit").disabled=!supported.has($("plan").value);}
 });
