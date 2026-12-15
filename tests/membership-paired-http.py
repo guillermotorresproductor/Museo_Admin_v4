@@ -1,5 +1,5 @@
 """Two separate PostgreSQL instances and PostgREST endpoints.
-Synthetic signed JWTs and the same finance handler used by Edge, with mocked Auth/profile adapter. NOT the deployed Edge bridge or GoTrue.
+Synthetic signed JWTs, shared Edge finance handler and exact canonical executive decision with fixture dependencies. NOT deployed Edge, full canonical schema or GoTrue.
 No external endpoint, secret or user data accepted.
 """
 import base64, hashlib, hmac, json, os, subprocess, time, urllib.request, urllib.error, uuid
@@ -84,9 +84,30 @@ link=ok(bridge("link",a))
 assert link["state"]=="linked_requires_live_check" and ok(bridge("link",a))==link
 assert ok(bridge("target"))["actions"]==["recheck"]
 assert ok(bridge("recheck",a))["state"]=="verified_at_check"
-# Synthetic decision; canonical executive approval path still requires actual stack.
-db(5432,f"update public.executive_cases set status='approved' where id='{case}'; insert into public.executive_decisions values(gen_random_uuid(),'{ORG}','{case}','approve','72000000-0000-4000-8000-000000000003','approved',clock_timestamp());")
+# Actual canonical decision body with fixture dependencies. No direct status injection.
+decision={"target_case_id":case,"target_action":"approve","target_reason":None}
+denied(rpc(CENTRAL,"decide_executive_case",decision,reviewer))
+denied(rpc(CENTRAL,"decide_executive_case",decision,clerk))
+# A signed executive token with the wrong live session cannot activate.
+bad_session=sign(CK,"authenticated","72000000-0000-4000-8000-000000000003","73000000-0000-4000-8000-000000000002")
+denied(rpc(CENTRAL,"decide_executive_case",decision,bad_session))
+assert db(5432,f"select status from public.executive_cases where id='{case}'")=="ready_for_approval"
+assert db(5432,f"select count(*) from public.executive_decisions where executive_case_id='{case}'")=="0"
+assert ok(rpc(CENTRAL,"membership_request_status",{"p_app":a},clerk))["state"]=="pending_approval"
+# Failure after the executive update must roll back the decision and case as well.
+db(5432,f"delete from public.test_permissions where actor='72000000-0000-4000-8000-000000000002' and organization_id='{ORG}' and permission='memberships.receipt.register'")
+denied(rpc(CENTRAL,"decide_executive_case",decision,executive))
+assert db(5432,f"select status from public.executive_cases where id='{case}'")=="ready_for_approval"
+assert db(5432,f"select count(*) from public.executive_decisions where executive_case_id='{case}'")=="0"
+db(5432,f"insert into public.test_permissions values('72000000-0000-4000-8000-000000000002','{ORG}','memberships.receipt.register')")
+did=str(uuid.UUID(ok(rpc(CENTRAL,"decide_executive_case",decision,executive))))
 member=str(uuid.UUID(ok(rpc(CENTRAL,"membership_activate_approved",{"p_application":a,"p_revision":2},executive))))
+assert ok(rpc(CENTRAL,"membership_request_status",{"p_app":a},clerk))["state"]=="approved"
+assert ok(rpc(CENTRAL,"membership_activate_approved",{"p_application":a,"p_revision":2},executive))==member
+denied(rpc(CENTRAL,"decide_executive_case",decision,executive))
+assert db(5432,f"select count(*) from public.executive_decisions where executive_case_id='{case}' and id='{did}'")=="1"
+assert db(5432,f"select count(*) from public.test_executive_audit where resource_id='{case}' and event='executive.case.approved'")=="1"
+assert db(5432,f"select count(*) from public.membership_audit_logs where member_id='{member}' and action='membership.workflow.activated'")=="1"
 token=ok(rpc(CENTRAL,"membership_issue_credential",{"p_org":ORG,"p_app":a},reviewer))
 assert ok(rpc(CENTRAL,"membership_validate_credential",{"p_org":ORG,"p_token":token},reviewer))["valid"] is True
 visit={"p_org":ORG,"p_token":token,"p_request":str(uuid.uuid4()),"p_identity_confirmed":True}
@@ -99,4 +120,4 @@ db(5433,f"update public.finance_movements set voided_at=now() where id='{MOVEMEN
 assert ok(bridge("recheck",a))["state"]=="requires_review"
 db(5433,"delete from auth.sessions where id='77000000-0000-4000-8000-000000000001'")
 denied(rpc(SOURCE,"membership_finance_attestation_status",{"p_attestation":aid},source_user))
-print("Shared Edge finance handler over separate source/CENTRAL HTTP: signed sessions, exact receipt, isolated tenant, link/recheck, credential, admission, no ledger writes and void detection passed.")
+print("Shared Edge finance handler over separate source/CENTRAL HTTP: signed sessions, exact receipt, isolated tenant, link/recheck, canonical decision/rollback, credential, admission, no ledger writes and void detection passed.")

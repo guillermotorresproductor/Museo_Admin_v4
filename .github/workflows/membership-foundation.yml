@@ -119,6 +119,7 @@ jobs:
         run: |
           psql -X -v ON_ERROR_STOP=1 -f tests/membership-http-fixtures.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/membership-paired-http-central.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/membership-paired-http-executive.sql
           PGPORT=5433 psql -X -v ON_ERROR_STOP=1 -f tests/membership-postgres-fixtures.sql
           PGPORT=5433 psql -X -v ON_ERROR_STOP=1 -f tests/membership-finance-evidence.test.sql
           PGPORT=5433 psql -X -v ON_ERROR_STOP=1 -f tests/membership-finance-attestation.test.sql
