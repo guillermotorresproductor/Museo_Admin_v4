@@ -151,7 +151,7 @@ begin
  perform membership_api_private.require_actor(a.organization_id,'executive.case.review');
  if p_reference is null or length(btrim(p_reference)) not between 3 and 200 then raise exception 'EVIDENCE_REQUIRED';end if;
  -- Historical retry only, not another approval or another case.
- if a.state in ('pending_approval','approved') and a.revision=case a.state when 'approved' then p_revision+2 else p_revision+1 end then
+ if a.state in ('pending_approval','approved') and a.revision=(case a.state when 'approved' then p_revision+2 else p_revision+1 end) then
   if a.reviewed_by is distinct from u or a.review_reference is distinct from btrim(p_reference) or not exists(select 1 from public.executive_cases c where c.organization_id=a.organization_id and c.id=a.executive_case_id and c.source_resource_type='museum_member' and c.source_resource_id=a.member_id) then raise exception 'REVIEW_REPLAY_CONFLICT' using errcode='PT409';end if;
   return a.executive_case_id;
  end if;
