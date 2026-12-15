@@ -15,3 +15,7 @@ create function public.executive_case_approved_for_source(uuid,text,uuid) return
 create schema auth;
 create table auth.sessions(id uuid primary key,user_id uuid not null,not_after timestamptz);
 create function public.user_credential_gate_open(uuid,uuid) returns boolean language sql stable as $$ select true $$;
+
+-- Synthetic PostgREST claims only: tests never call hosted Auth.
+create function auth.jwt() returns jsonb language sql stable as $jwt$ select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb $jwt$;
+create function auth.uid() returns uuid language sql stable as $uid$ select nullif(auth.jwt()->>'sub','')::uuid $uid$;

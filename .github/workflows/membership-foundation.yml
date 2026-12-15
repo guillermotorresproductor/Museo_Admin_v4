@@ -12,6 +12,8 @@ on:
       - 'tests/membership-activation-gateway.test.cjs'
       - 'js/membership-session-resolver.cjs'
       - 'tests/membership-session-resolver.test.cjs'
+      - 'js/membership-rpc-client.cjs'
+      - 'tests/membership-rpc-client.test.cjs'
       - 'tests/membership-preview-browser.py'
       - '.github/workflows/membership-foundation.yml'
 permissions:
@@ -21,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: node --test tests/membership-domain.test.cjs tests/membership-application.test.cjs tests/membership-activation-gateway.test.cjs tests/membership-session-resolver.test.cjs
+      - run: node --test tests/membership-domain.test.cjs tests/membership-application.test.cjs tests/membership-activation-gateway.test.cjs tests/membership-session-resolver.test.cjs tests/membership-rpc-client.test.cjs
   postgres-contract:
     runs-on: ubuntu-latest
     services:
@@ -50,6 +52,7 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-persistence-candidate.sql
           psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-activation-guard-candidate.sql
           psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-session-candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-authenticated-rpc-candidate.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/membership-postgres.test.sql
   preview-browser:
     runs-on: ubuntu-24.04

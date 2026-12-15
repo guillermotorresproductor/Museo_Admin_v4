@@ -65,7 +65,21 @@ begin
  begin perform membership_workflow.activate(org,executive,app,2);raise exception 'AUDIT_FAILURE_ALLOWED';exception when check_violation then null;end;
  if (select status from museum_members where id=member)<>'Pendiente' or (select state from membership_workflow.applications where id=app)<>'pending_approval' or exists(select 1 from membership_workflow.number_sequences) then raise exception 'ROLLBACK_FAILED';end if;
  alter table membership_audit_logs drop constraint test_audit_fail;
- perform membership_workflow.activate_verified('60000000-0000-4000-8000-000000000001',executive,org,app,2);
+ -- Exercise the same public invoker endpoint with synthetic authenticated JWT claims.
+ if has_function_privilege('anon','public.membership_activate_approved(uuid,integer)','EXECUTE') or has_function_privilege('service_role','public.membership_activate_approved(uuid,integer)','EXECUTE') or has_schema_privilege('authenticated','membership_workflow','USAGE') then raise exception 'RPC_GRANTS_LEAK';end if;
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',reviewer,'session_id','60000000-0000-4000-8000-000000000001','role','authenticated')::text,true);
+ set local role authenticated;
+ begin perform public.membership_activate_approved(app,2);raise exception 'WRONG_ACTOR_ALLOWED';exception when others then if sqlerrm<>'FORBIDDEN' then raise;end if;end;
+ reset role;
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',executive,'session_id',gen_random_uuid(),'role','authenticated')::text,true);
+ set local role authenticated;
+ begin perform public.membership_activate_approved(app,2);raise exception 'REVOKED_SESSION_RPC_ALLOWED';exception when others then if sqlerrm<>'FORBIDDEN' then raise;end if;end;
+ reset role;
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',executive,'session_id','60000000-0000-4000-8000-000000000001','role','authenticated')::text,true);
+ set local role authenticated;
+ begin perform public.membership_activate_approved(gen_random_uuid(),2);raise exception 'UNKNOWN_APP_ALLOWED';exception when others then if sqlerrm<>'FORBIDDEN' then raise;end if;end;
+ perform public.membership_activate_approved(app,2);
+ reset role;
  if not exists(select 1 from museum_members where id=member and status='Activo' and member_number like 'MEM-%') or not exists(select 1 from membership_workflow.applications where id=app and state='approved' and revision=3) or (select count(*) from membership_audit_logs)<>1 then raise exception 'ACTIVATION_FAILED';end if;
  begin perform membership_workflow.activate(org,executive,app,2);raise exception 'REPLAY_ALLOWED';exception when others then if sqlerrm<>'REVISION_CONFLICT' then raise;end if;end;
 end $$;
