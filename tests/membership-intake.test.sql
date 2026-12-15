@@ -2,7 +2,7 @@
 begin;
 do $test$
 declare
- token1 text; token2 text; corporate_request uuid:=gen_random_uuid(); member_count bigint; benefit_request uuid:=gen_random_uuid(); visit_id uuid:=gen_random_uuid();
+ token1 text; token2 text; renewal_id uuid; renewal_end date; member_before jsonb; corporate_request uuid:=gen_random_uuid(); member_count bigint; benefit_request uuid:=gen_random_uuid(); visit_id uuid:=gen_random_uuid();
  org uuid:='71000000-0000-4000-8000-000000000001';
  other uuid:='71000000-0000-4000-8000-000000000002';
  clerk uuid:='72000000-0000-4000-8000-000000000001';
@@ -235,5 +235,23 @@ begin
  begin perform public.membership_administrative_report(other,30);raise exception 'FOREIGN_REPORT_ALLOWED';exception when others then if sqlerrm<>'FORBIDDEN' then raise;end if;end;
  begin perform public.membership_administrative_report(org,91);raise exception 'REPORT_UNBOUNDED';exception when others then if sqlerrm<>'INVALID_REPORT_RANGE' then raise;end if;end;
  reset role;
+ -- Renewal intent: use original approved individual, preserve identity, term and receipt.
+ select id,member_id,effective_end into aid,mid,renewal_end from membership_workflow.applications where organization_id=org and request_key='key';
+ select to_jsonb(m) into member_before from public.museum_members m where id=mid;
+ set local role authenticated;
+ if public.membership_renewal_status(org,aid)->>'reason'<>'RENEWAL_POLICY_NOT_APPROVED' then raise exception 'UNCONFIGURED_RENEWAL_ALLOWED';end if;
+ reset role;
+ insert into membership_workflow.renewal_policies values(org,'individual','synthetic-renewal-v1',366,executive,clock_timestamp());
+ insert into membership_workflow.renewal_policy_selection values(org,'individual','synthetic-renewal-v1');
+ set local role authenticated;
+ if public.membership_renewal_status(org,aid)->>'state'<>'eligible_for_review' then raise exception 'RENEWAL_QUOTE_MISSING';end if;
+ begin perform public.membership_request_renewal(org,aid,renewal_end,'synthetic-renewal-v1',4999,true);raise exception 'WRONG_RENEWAL_PRICE';exception when sqlstate 'PT409' then null;end;
+ begin perform public.membership_request_renewal(org,aid,renewal_end,'synthetic-renewal-v1',5000,false);raise exception 'UNCONFIRMED_RENEWAL';exception when others then if sqlerrm<>'INVALID_RENEWAL_REQUEST' then raise;end if;end;
+ renewal_id:=public.membership_request_renewal(org,aid,renewal_end,'synthetic-renewal-v1',5000,true);
+ if public.membership_request_renewal(org,aid,renewal_end,'synthetic-renewal-v1',5000,true) is distinct from renewal_id then raise exception 'DUPLICATE_RENEWAL_REQUEST';end if;
+ if public.membership_renewal_status(org,aid)->>'state'<>'requested' then raise exception 'RENEWAL_STATUS_WRONG';end if;
+ begin perform public.membership_renewal_status(other,aid);raise exception 'FOREIGN_RENEWAL_ALLOWED';exception when others then if sqlerrm<>'FORBIDDEN' then raise;end if;end;
+ reset role;
+ if (select to_jsonb(m) from public.museum_members m where id=mid) is distinct from member_before or exists(select 1 from public.membership_renewals where member_id=mid) or (select count(*) from membership_workflow.verified_receipts where application_id=aid)<>1 or (select count(*) from membership_workflow.renewal_intents where application_id=aid)<>1 then raise exception 'RENEWAL_SIDE_EFFECT';end if;
 end $test$;
 rollback;
