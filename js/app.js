@@ -5288,15 +5288,17 @@ function bindFinanceModule() {
     return {museum,valid,ensure};
   };
 
-  const loadFinanceBudgetRecords = async (context, year) => {
+  const loadFinanceBudgetRecords = async (context, year, monthName = null) => {
     const records = [];
+    if(monthName!==null&&!financeMonths.includes(monthName))throw Error("Mes presupuestario no reconocido.");
+    const monthFilter=monthName===null?"":"&month=eq."+encodeURIComponent(monthName);
     let pageSize = 64;
     let cursor = "";
     for (;;) {
       context.ensure();
       let page;
       try {
-        page = await supabaseGet(`/rest/v1/finance_records?select=id,month,year,amount,budget_line_id,finance_budget_lines(record_type,category,name,sort_order,counts_in_operating_balance)&museum_id=eq.${encodeURIComponent(context.museum)}&year=eq.${year}&order=id.asc&limit=${pageSize}${cursor}`);
+        page = await supabaseGet(`/rest/v1/finance_records?select=id,month,year,amount,budget_line_id,finance_budget_lines(record_type,category,name,sort_order,counts_in_operating_balance)&museum_id=eq.${encodeURIComponent(context.museum)}&year=eq.${year}${monthFilter}&order=id.asc&limit=${pageSize}${cursor}`);
       } catch (error) {
         if (pageSize <= 8 || !/statement timeout/i.test(error.message || "")) throw error;
         pageSize /= 2;
@@ -5305,6 +5307,7 @@ function bindFinanceModule() {
       context.ensure();
       if (!Array.isArray(page)) throw Error("Respuesta presupuestaria inválida.");
       records.push(...page.map((record) => {
+        if(monthName!==null&&(record.month!==monthName||Number(record.year)!==Number(year)))throw Error("La fuente devolvió un período presupuestario distinto.");
         const line = record.finance_budget_lines;
         if (!line || !line.name || !line.category || !line.record_type || typeof line.counts_in_operating_balance !== "boolean") throw Error("Hay una celda presupuestaria sin renglón canónico.");
         return {id:record.id,month:record.month,year:record.year,amount:record.amount,budget_line_id:record.budget_line_id,record_type:line.record_type,category:line.category,concept:line.name,sort_order:line.sort_order,counts_in_operating_balance:line.counts_in_operating_balance};
@@ -5316,6 +5319,18 @@ function bindFinanceModule() {
     }
     context.ensure();
     return records;
+  };
+  // Read the selected month without populating or changing the annual budget state.
+  // Fresh reads avoid retaining a stale monthly report after an authorized budget edit.
+  const loadFinanceReportMonthBudget = async month => {
+    const context=financeReadContext();
+    context.ensure();
+    const year=financeYear;
+    const index=financeMonths.findIndex((_,i)=>financePeriodDate(year,i,fiscalYearStartMonth).slice(0,7)===month);
+    if(index<0)throw Error("Seleccione un mes fiscal válido.");
+    const records=await loadFinanceBudgetRecords(context,year,financeMonths[index]);
+    context.ensure();
+    return rowsFromFinanceRecords(records);
   };
   const ensureFinanceBudget = () => {
     if (budgetReady) return Promise.resolve();
@@ -5764,10 +5779,10 @@ function bindFinanceModule() {
       };
       financeReportsMount(panel, {
         access, revalidate, permission:hasPermission, today:puertoRicoToday, year:()=>financeYear,
-        accountingStart, canReadHistory, history, ensureBudget:ensureFinanceBudget, museumName:()=>reportMuseumName, months,
+        accountingStart, canReadHistory, history, monthBudget:loadFinanceReportMonthBudget, museumName:()=>reportMuseumName, months,
         inFiscalRange:(from,to)=>months().includes(from.slice(0,7))&&months().includes(to.slice(0,7)),
         categories:k=>[...new Set(reportMovements.filter(m=>m.record_type===(k==="income"?"income":"expense")).map(m=>m.category))].filter(Boolean).sort(),
-        movements:()=>reportMovements, budget:()=>rows, real:()=>realMovements,
+        movements:()=>reportMovements, real:()=>realMovements,
         totals:financeTotals, monthReal:financeMonthReal, payrollTotal:payrollActualTotal,
         invoices, checks:()=>supabasePost("/rest/v1/rpc/list_finance_checks",{}),
         checkRows:financeCheckReportRows, checkType:financeCheckTypeLabel,
