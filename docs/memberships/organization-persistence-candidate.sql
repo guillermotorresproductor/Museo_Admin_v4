@@ -3,10 +3,13 @@
 begin;
 create schema membership_workflow;
 revoke all on schema membership_workflow from public, anon, authenticated, service_role;
+-- Composite parent keys prevent a trusted writer from binding an application to another institution.
+create unique index membership_workflow_member_tenant_key on public.museum_members(organization_id,id);
+create unique index membership_workflow_case_tenant_key on public.executive_cases(organization_id,id);
 create table membership_workflow.applications (
  id uuid primary key default gen_random_uuid(),
  organization_id uuid not null references public.organizations(id) on delete restrict,
- member_id uuid not null references public.museum_members(id) on delete restrict,
+ member_id uuid not null,
  request_key text not null check (length(btrim(request_key)) between 1 and 100),
  catalog_version text not null check (length(btrim(catalog_version)) between 1 and 100),
  plan_code text not null,
@@ -18,14 +21,16 @@ create table membership_workflow.applications (
  reviewed_by uuid,
  reviewed_at timestamptz,
  reviewed_member jsonb,
- executive_case_id uuid references public.executive_cases(id) on delete restrict,
+ executive_case_id uuid,
  approved_by uuid,
  approved_at timestamptz,
  unique(organization_id,id),
  unique(organization_id,request_key),
  unique(member_id),
  unique(executive_case_id),
- check(state='pending_review' or (reviewed_by is not null and reviewed_at is not null and jsonb_typeof(reviewed_member)='object' and executive_case_id is not null)),
+ foreign key(organization_id,member_id) references public.museum_members(organization_id,id) on delete restrict,
+ foreign key(organization_id,executive_case_id) references public.executive_cases(organization_id,id) on delete restrict,
+ check(state='pending_review' or (reviewed_by is not null and reviewed_at is not null and reviewed_member is not null and jsonb_typeof(reviewed_member)='object' and executive_case_id is not null)),
  check(state<>'approved' or (approved_by is not null and approved_at is not null and approved_by<>submitted_by and approved_by<>reviewed_by))
 );
 create table membership_workflow.beneficiaries (
