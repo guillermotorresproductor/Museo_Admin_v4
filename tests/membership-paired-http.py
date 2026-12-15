@@ -100,6 +100,16 @@ denied(rpc(CENTRAL,"decide_executive_case",decision,executive))
 assert db(5432,f"select status from public.executive_cases where id='{case}'")=="ready_for_approval"
 assert db(5432,f"select count(*) from public.executive_decisions where executive_case_id='{case}'")=="0"
 db(5432,f"insert into public.test_permissions values('72000000-0000-4000-8000-000000000002','{ORG}','memberships.receipt.register')")
+# Exercise actual canonical return and governed correction of the review reference.
+returned=str(uuid.UUID(ok(rpc(CENTRAL,"decide_executive_case",{**decision,"target_action":"return","target_reason":"Revisar evidencia"},executive))))
+assert ok(rpc(CENTRAL,"membership_request_status",{"p_app":a},clerk))["state"]=="returned"
+denied(rpc(CENTRAL,"submit_executive_case",{"$1":case},reviewer))
+resubmit={"p_org":ORG,"p_app":a,"p_request":str(uuid.uuid4()),"p_reference":"corrected-review","p_confirm":True}
+denied(rpc(CENTRAL,"membership_resubmit_returned",resubmit,clerk))
+assert ok(rpc(CENTRAL,"membership_resubmit_returned",resubmit,reviewer))=={"state":"pending_approval","caseId":case}
+assert ok(rpc(CENTRAL,"membership_resubmit_returned",resubmit,reviewer))=={"state":"pending_approval","caseId":case}
+assert db(5432,f"select count(*) from membership_workflow.application_resubmissions where application_id='{a}'")=="1"
+assert db(5432,f"select count(*) from membership_workflow.verified_receipts where application_id='{a}'")=="1"
 did=str(uuid.UUID(ok(rpc(CENTRAL,"decide_executive_case",decision,executive))))
 member=str(uuid.UUID(ok(rpc(CENTRAL,"membership_activate_approved",{"p_application":a,"p_revision":2},executive))))
 assert ok(rpc(CENTRAL,"membership_request_status",{"p_app":a},clerk))["state"]=="approved"

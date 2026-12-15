@@ -117,6 +117,8 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-renewal-finalization-candidate.sql
           psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-consent-withdrawal-candidate.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/membership-intake-consent.test.sql
+          psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-application-lifecycle-candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/membership-intake-lifecycle.test.sql
           psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-finance-target-candidate.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/membership-paired-finance.test.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/membership-renewal-finalization.test.sql

@@ -15,7 +15,7 @@ create table membership_workflow.applications (
  plan_code text not null,
  expected_cents bigint not null check(expected_cents>=0),
  currency text not null check(currency='USD'),
- state text not null default 'pending_review' check(state in ('pending_review','pending_approval','approved')),
+ state text not null default 'pending_review' check(state in ('pending_review','pending_approval','approved','cancelled')),
  revision integer not null default 1 check(revision>0),
  submitted_by uuid not null,
  reviewed_by uuid,
@@ -33,7 +33,7 @@ create table membership_workflow.applications (
  unique(executive_case_id),
  foreign key(organization_id,member_id) references public.museum_members(organization_id,id) on delete restrict,
  foreign key(organization_id,executive_case_id) references public.executive_cases(organization_id,id) on delete restrict,
- check(state='pending_review' or (reviewed_by is not null and reviewed_at is not null and reviewed_member is not null and jsonb_typeof(reviewed_member)='object' and executive_case_id is not null)),
+ check(state in ('pending_review','cancelled') or (reviewed_by is not null and reviewed_at is not null and reviewed_member is not null and jsonb_typeof(reviewed_member)='object' and executive_case_id is not null)),
  check(state<>'approved' or (approved_by is not null and approved_at is not null and approved_by<>submitted_by and approved_by<>reviewed_by and assigned_member_number is not null and effective_start is not null and effective_end is not null and effective_end=((effective_start+interval '1 year')::date-1)))
 );
 create table membership_workflow.beneficiaries (
@@ -111,6 +111,35 @@ returns boolean language sql stable security invoker set search_path='' as $f$
  ),false)
 $f$;
 revoke all on function membership_workflow.consent_projection(jsonb),membership_workflow.consent_transition_allowed(uuid,uuid,jsonb,jsonb),membership_workflow.member_snapshot_matches(uuid,uuid,jsonb,jsonb) from public,anon,authenticated,service_role;
+
+-- Private append-only lifecycle events: cancellation does not imply a refund.
+create table membership_workflow.application_cancellations(
+ request_id uuid primary key,organization_id uuid not null,application_id uuid not null unique,
+ actor uuid not null,reason text not null,original_revision integer not null,old_member jsonb not null,
+ recorded_at timestamptz not null default clock_timestamp(),
+ foreign key(organization_id,application_id) references membership_workflow.applications(organization_id,id) on delete restrict
+);
+create table membership_workflow.application_resubmissions(
+ request_id uuid primary key,organization_id uuid not null,application_id uuid not null,case_id uuid not null,return_decision_id uuid not null unique,
+ actor uuid not null,reference text not null,previous_review_reference text not null,
+ recorded_at timestamptz not null default clock_timestamp(),
+ foreign key(organization_id,application_id) references membership_workflow.applications(organization_id,id) on delete restrict,
+ foreign key(organization_id,case_id) references public.executive_cases(organization_id,id) on delete restrict
+);
+alter table membership_workflow.application_cancellations enable row level security;
+alter table membership_workflow.application_resubmissions enable row level security;
+revoke all on membership_workflow.application_cancellations,membership_workflow.application_resubmissions from public,anon,authenticated,service_role;
+create function membership_workflow.cancel_transition_allowed(p_org uuid,p_app uuid,p_old jsonb,p_new jsonb)
+returns boolean language sql stable security invoker set search_path='' as $f$
+ select p_old->>'status'='Pendiente' and p_new->>'status'='Inactivo'
+ and (p_old-array['status','updated_by','updated_at'])=(p_new-array['status','updated_by','updated_at'])
+ and exists(select 1 from membership_workflow.application_cancellations e where e.organization_id=p_org and e.application_id=p_app and e.old_member=p_old and e.actor=auth.uid() and p_new->>'updated_by'=e.actor::text)
+$f$;
+create function membership_workflow.display_state(p_state text,p_case_status text)
+returns text language sql immutable set search_path='' as $f$
+ select case when p_state='pending_approval' and p_case_status in ('returned','rejected','cancelled') then p_case_status else p_state end
+$f$;
+revoke all on function membership_workflow.cancel_transition_allowed(uuid,uuid,jsonb,jsonb),membership_workflow.display_state(text,text) from public,anon,authenticated,service_role;
 
 create function membership_workflow.activate(p_organization uuid,p_actor uuid,p_application uuid,p_revision integer)
 returns uuid language plpgsql security invoker set search_path='' as $$

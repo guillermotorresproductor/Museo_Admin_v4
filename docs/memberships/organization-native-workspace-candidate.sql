@@ -6,7 +6,7 @@ declare result jsonb;
 begin
  perform membership_api_private.require_actor(p_org,'memberships.manage');
  with entries as not materialized (
- select a.id as "applicationId",a.revision,a.state,a.plan_code as "planCode",a.expected_cents as "expectedCents",
+ select a.id as "applicationId",a.revision,membership_workflow.display_state(a.state,(select c.status from public.executive_cases c where c.organization_id=a.organization_id and c.id=a.executive_case_id)) as state,a.plan_code as "planCode",a.expected_cents as "expectedCents",
  (m.amount_paid*100)::bigint as "paidCents",a.currency,
  exists(select 1 from membership_workflow.verified_receipts r where r.organization_id=p_org and r.application_id=a.id and r.amount_cents=a.expected_cents) as "receiptVerified",
  a.executive_case_id as "executiveCaseId",case when a.state='approved' then m.member_number else null end as "memberNumber",

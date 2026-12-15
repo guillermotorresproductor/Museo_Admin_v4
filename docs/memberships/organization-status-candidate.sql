@@ -9,7 +9,7 @@ begin
  perform membership_api_private.require_actor(a.organization_id,'memberships.manage');
  select * into m from public.museum_members where organization_id=a.organization_id and id=a.member_id;
  if not found then raise exception 'FORBIDDEN';end if;
- return jsonb_build_object('applicationId',a.id,'revision',a.revision,'state',a.state,'planCode',a.plan_code,
+ return jsonb_build_object('applicationId',a.id,'revision',a.revision,'state',membership_workflow.display_state(a.state,(select c.status from public.executive_cases c where c.organization_id=a.organization_id and c.id=a.executive_case_id)),'planCode',a.plan_code,
  'expectedCents',a.expected_cents,'currency',a.currency,'paidCents',(m.amount_paid*100)::bigint,
  'receiptVerified',exists(select 1 from membership_workflow.verified_receipts r where r.organization_id=a.organization_id and r.application_id=a.id and r.amount_cents=a.expected_cents),
  'executiveCaseId',a.executive_case_id,

@@ -45,3 +45,7 @@ end $verify$;
 revoke all on function public.decide_executive_case(uuid,text,text) from public,anon,service_role;
 grant execute on function public.decide_executive_case(uuid,text,text) to authenticated;
 \ir ../docs/memberships/organization-executive-integration-candidate.sql
+
+-- The isolated create/submit fixture supports the actual canonical returned->in_review transition.
+create or replace function public.submit_executive_case(uuid) returns boolean language plpgsql as $case$
+begin update public.executive_cases set status='in_review' where id=$1 and status in ('draft','returned') and created_by_user_id=auth.uid();return found;end $case$;
