@@ -2,6 +2,7 @@
 begin;
 do $test$
 declare
+ token1 text; token2 text;
  org uuid:='71000000-0000-4000-8000-000000000001';
  other uuid:='71000000-0000-4000-8000-000000000002';
  clerk uuid:='72000000-0000-4000-8000-000000000001';
@@ -29,6 +30,7 @@ begin
  begin perform public.membership_submit_request(org,'lost-key','v1','individual','Ficticio','Uno','test@example.invalid',people,contact);raise exception 'LATE_WRITE_ALLOWED';exception when others then if sqlerrm<>'REQUEST_CLOSED' then raise;end if;end;
  begin perform public.membership_recover_request(other,'lost-key',true);raise exception 'CROSS_CLOSE_ALLOWED';exception when others then if sqlerrm<>'FORBIDDEN' then raise;end if;end;
  aid:=public.membership_submit_request(org,'key','v1','individual','Ficticio','Uno','test@example.invalid',people,contact);
+ begin perform public.membership_issue_credential(org,aid);raise exception 'PENDING_CREDENTIAL_ALLOWED';exception when others then if sqlerrm<>'CREDENTIAL_NOT_ELIGIBLE' then raise;end if;end;
  if public.membership_recover_request(org,'key',true)->>'applicationId' is distinct from aid::text then raise exception 'COMMITTED_REQUEST_LOST';end if;
  if jsonb_array_length(public.membership_native_workspace(org)->'applications')<>1 or public.membership_native_workspace(org)->'plans'->0->>'code'<>'individual' then raise exception 'WORKSPACE_WRONG';end if;
  begin perform public.membership_native_workspace(other);raise exception 'CROSS_WORKSPACE_ALLOWED';exception when others then if sqlerrm<>'FORBIDDEN' then raise;end if;end;
@@ -66,5 +68,16 @@ begin
  result:=public.membership_activate_approved(aid,2);
  reset role;
  if result is distinct from mid or not exists(select 1 from museum_members where id=mid and status='Activo' and amount_paid=50 and start_date=approval_date and expiration_date=(approval_date+interval '1 year')::date-1) or (select count(*) from membership_audit_logs where member_id=mid)<>4 then raise exception 'FLOW_FAILED';end if;
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',reviewer,'session_id',s2,'role','authenticated')::text,true);
+ set local role authenticated;
+ token1:=public.membership_issue_credential(org,aid);
+ if token1 !~ '^IM1-[0-9a-f]{64}$' or (public.membership_validate_credential(org,token1)->>'valid')::boolean is distinct from true then raise exception 'CREDENTIAL_INVALID';end if;
+ begin perform public.membership_validate_credential(other,token1);raise exception 'FOREIGN_CREDENTIAL_ALLOWED';exception when others then if sqlerrm<>'FORBIDDEN' then raise;end if;end;
+ token2:=public.membership_issue_credential(org,aid);
+ if token1=token2 or (public.membership_validate_credential(org,token1)->>'valid')::boolean is distinct from false or (public.membership_validate_credential(org,token2)->>'valid')::boolean is distinct from true then raise exception 'ROTATION_FAILED';end if;
+ if public.membership_revoke_credential(org,aid) is distinct from true or (public.membership_validate_credential(org,token2)->>'valid')::boolean is distinct from false then raise exception 'REVOCATION_FAILED';end if;
+ reset role;
+ if has_table_privilege('authenticated','membership_workflow.credentials','SELECT') or has_function_privilege('anon','public.membership_validate_credential(uuid,text)','EXECUTE') then raise exception 'CREDENTIAL_GRANT';end if;
+ if (select count(*) from membership_workflow.credentials where application_id=aid)<>2 then raise exception 'CREDENTIAL_HISTORY_LOST';end if;
 end $test$;
 rollback;

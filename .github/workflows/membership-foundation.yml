@@ -69,6 +69,7 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-status-candidate.sql
           psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-native-workspace-candidate.sql
           psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-request-recovery-candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-credentials-candidate.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/membership-intake.test.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/membership-bridge-readiness.test.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/membership-finance-evidence.test.sql

@@ -45,17 +45,17 @@ begin
 end $f$;
 create function membership_api_private.validate_credential(p_org uuid,p_token text)
 returns jsonb language plpgsql security definer set search_path='' as $f$
-declare a record; d date:=(clock_timestamp() at time zone 'America/Puerto_Rico')::date;
+declare matched record; d date:=(clock_timestamp() at time zone 'America/Puerto_Rico')::date;
 begin
  perform membership_api_private.require_actor(p_org,'memberships.manage');
  if p_token is null or p_token !~ '^IM1-[0-9a-f]{64}$' then return jsonb_build_object('valid',false);end if;
- select m.member_number,a.effective_end into a
+ select m.member_number,a.effective_end into matched
  from membership_workflow.credentials c join membership_workflow.applications a on a.organization_id=c.organization_id and a.id=c.application_id
  join public.museum_members m on m.organization_id=a.organization_id and m.id=a.member_id
  where c.organization_id=p_org and c.token_hash=sha256(convert_to(p_token,'UTF8')) and c.revoked_at is null
  and a.state='approved' and d between a.effective_start and a.effective_end and m.status='Activo' and d between m.start_date and m.expiration_date;
  if not found then return jsonb_build_object('valid',false);end if;
- return jsonb_build_object('valid',true,'memberNumber',a.member_number,'expirationDate',a.effective_end);
+ return jsonb_build_object('valid',true,'memberNumber',matched.member_number,'expirationDate',matched.effective_end);
 end $f$;
 revoke all on function membership_api_private.issue_credential(uuid,uuid),membership_api_private.revoke_credential(uuid,uuid),membership_api_private.validate_credential(uuid,text) from public,anon,authenticated,service_role;
 grant execute on function membership_api_private.issue_credential(uuid,uuid),membership_api_private.revoke_credential(uuid,uuid),membership_api_private.validate_credential(uuid,text) to authenticated;
