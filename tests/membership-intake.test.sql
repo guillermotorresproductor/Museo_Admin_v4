@@ -2,7 +2,7 @@
 begin;
 do $test$
 declare
- token1 text; token2 text; visit_id uuid:=gen_random_uuid();
+ token1 text; token2 text; benefit_request uuid:=gen_random_uuid(); visit_id uuid:=gen_random_uuid();
  org uuid:='71000000-0000-4000-8000-000000000001';
  other uuid:='71000000-0000-4000-8000-000000000002';
  clerk uuid:='72000000-0000-4000-8000-000000000001';
@@ -110,5 +110,42 @@ begin
  if public.membership_admit_credential(org,token1,gen_random_uuid(),true) is distinct from '{"state":"admitted","attendanceRecorded":false}'::jsonb then raise exception 'CONSENT_ACCESS_BLOCKED';end if;
  reset role;
  if exists(select 1 from public.membership_attendance where member_id=mid) then raise exception 'UNCONSENTED_TRACKING';end if;
+ -- Third full workflow, finite benefits. Tenant-specific policy explicitly approved in fixture only.
+ insert into public.membership_plans(organization_id,code,is_active,billing_period,price) values(org,'colaborador-cultural',true,'annual',500);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',clerk,'session_id',s1,'role','authenticated')::text,true);
+ set local role authenticated;
+ begin perform public.membership_submit_request(org,'benefit-no-policy','v1','colaborador-cultural','Persona','Ficticia','benefits@example.invalid','[{"name":"Adulto ficticio","kind":"adult","group":1}]','{}');raise exception 'UNCONFIGURED_POLICY_ALLOWED';exception when others then if sqlerrm<>'BENEFIT_POLICY_NOT_APPROVED' then raise;end if;end;
+ reset role;
+ insert into membership_workflow.benefit_policies values(org,'colaborador-cultural','synthetic-v1',2,4,1,5,null,executive,clock_timestamp());
+ insert into membership_workflow.benefit_policy_selection values(org,'colaborador-cultural','synthetic-v1');
+ set local role authenticated;
+ aid:=public.membership_submit_request(org,'benefits','v1','colaborador-cultural','Persona','Ficticia','benefits@example.invalid','[{"name":"Adulto ficticio","kind":"adult","group":1}]','{}');
+ if public.membership_benefit_balance(org,aid)->>'state'<>'unavailable' then raise exception 'PENDING_BENEFITS';end if;
+ reset role;
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',reviewer,'session_id',s2,'role','authenticated')::text,true);
+ set local role authenticated;
+ perform public.membership_record_verified_receipt(aid,1,'BENEFIT-001','synthetic-benefit-receipt',50000);
+ cid:=public.membership_review_request(aid,1,'synthetic-benefit-review');
+ reset role;
+ update public.executive_cases set status='approved' where id=cid;
+ insert into public.executive_decisions values(gen_random_uuid(),org,cid,'approve',executive,'approved',clock_timestamp());
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',executive,'session_id',s3,'role','authenticated')::text,true);
+ set local role authenticated;
+ perform public.membership_activate_approved(aid,2);
+ reset role;
+ -- A newer selection does not change the first approved term's entitlement.
+ insert into membership_workflow.benefit_policies values(org,'colaborador-cultural','synthetic-v2',2,4,2,5,'membership_term',executive,clock_timestamp());
+ update membership_workflow.benefit_policy_selection set version='synthetic-v2' where organization_id=org and plan_code='colaborador-cultural';
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',reviewer,'session_id',s2,'role','authenticated')::text,true);
+ set local role authenticated;
+ if (public.membership_benefit_balance(org,aid)->'guidedTours'->>'remaining')::integer<>1 then raise exception 'POLICY_NOT_PINNED';end if;
+ begin perform public.membership_redeem_benefit(org,aid,'courtesy_passes',1,gen_random_uuid(),'synthetic-pass',true);raise exception 'UNDEFINED_VALIDITY_ALLOWED';exception when others then if sqlerrm<>'BENEFIT_VALIDITY_UNDEFINED' then raise;end if;end;
+ perform public.membership_redeem_benefit(org,aid,'guided_tours',1,benefit_request,'synthetic-tour',true);
+ perform public.membership_redeem_benefit(org,aid,'guided_tours',1,benefit_request,'synthetic-tour',true);
+ if (public.membership_benefit_balance(org,aid)->'guidedTours'->>'remaining')::integer<>0 then raise exception 'BALANCE_WRONG';end if;
+ begin perform public.membership_redeem_benefit(org,aid,'guided_tours',1,gen_random_uuid(),'second-tour',true);raise exception 'OVER_REDEMPTION';exception when sqlstate 'PT409' then null;end;
+ begin perform public.membership_benefit_balance(other,aid);raise exception 'FOREIGN_BALANCE';exception when others then if sqlerrm<>'FORBIDDEN' then raise;end if;end;
+ reset role;
+ if (select count(*) from membership_workflow.benefit_redemptions where application_id=aid)<>1 then raise exception 'DUPLICATE_REDEMPTION';end if;
 end $test$;
 rollback;
