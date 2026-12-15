@@ -85,7 +85,7 @@ begin
  select exists(select 1 from public.finance_movements f join public.finance_budget_lines b on b.id=f.budget_line_id and b.museum_id=f.museum_id
  where f.id=a.movement_id and f.museum_id=museum and f.voided_at is null and b.record_type='income'
  and f.budget_line_id=a.budget_line_id and f.occurred_on=a.occurred_on and f.amount*100=a.amount_cents) into valid;
- return jsonb_build_object('attestationId',a.id,'museumId',a.museum_id,'movementId',a.movement_id,'receiptNumber',a.receipt_number,'receiptDate',a.receipt_date,'amountCents',a.amount_cents,'state',case when valid then 'attested' else 'requires_review' end);
+ return jsonb_build_object('attestationId',a.id,'museumId',a.museum_id,'movementId',a.movement_id,'receiptNumber',a.receipt_number,'receiptDate',a.receipt_date,'evidenceReference',a.evidence_reference,'currency','USD','amountCents',a.amount_cents,'state',case when valid then 'attested' else 'requires_review' end);
 end $f$;
 revoke all on function membership_finance_private.attest(uuid,text,text,date,bigint,boolean),membership_finance_private.status(uuid) from public,anon,authenticated,service_role;
 grant usage on schema membership_finance_private to authenticated;

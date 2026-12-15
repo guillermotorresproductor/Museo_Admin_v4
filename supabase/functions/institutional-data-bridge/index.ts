@@ -64,6 +64,39 @@ Deno.serve(async (req) => {
       return json({ state: data.state, reason: data.reason, writeEnabled: false });
     }
 
+    // Staging-only, separately opted-in. The browser supplies IDs, never financial proof.
+    if (kind === "membership_finance_link") {
+      const source = new URL(Deno.env.get("SUPABASE_URL") || "https://invalid.local").hostname;
+      if (source !== "lonpdmxdvbxuagqxztig.supabase.co" ||
+          new URL(instituvaUrl).hostname !== "hjbwgxoboobxhrbxbuzb.supabase.co" ||
+          Deno.env.get("MEMBERSHIP_FINANCE_LINK_ENABLED") !== "true") {
+        return json({ state: "blocked", reason: "SOURCE_NOT_CERTIFIED" }, 403);
+      }
+      const payload = body.payload;
+      const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      if (!payload || typeof payload !== "object" || Array.isArray(payload) ||
+          Object.keys(payload).length !== 2 || typeof payload.applicationId !== "string" ||
+          typeof payload.attestationId !== "string" || !uuid.test(payload.applicationId) ||
+          !uuid.test(payload.attestationId)) throw new Error("INVALID_REQUEST");
+      const { profile, user, caller } = await requirePermission(req, "finance.write");
+      if (!["active", "activo"].includes(String(profile.status)) || profile.role === "instituva_support" || !profile.museum_id) throw new Error("FORBIDDEN");
+      // Existing native RPC checks finance.read/write, module, live session, enrollment and ledger.
+      const { data: proof, error: proofError } = await caller.rpc("membership_finance_attestation_status", { p_attestation: payload.attestationId });
+      if (proofError || !proof || proof.attestationId !== payload.attestationId || proof.museumId !== profile.museum_id) {
+        return json({ state: "blocked", reason: "FINANCE_EVIDENCE_UNAVAILABLE" }, 403);
+      }
+      if (proof.state !== "attested") return json({ state: "requires_review" }, 409);
+      const central = createClient(instituvaUrl, instituvaServiceKey, { auth: { persistSession: false, autoRefreshToken: false } });
+      const { data, error } = await central.rpc("service_bridge_membership_finance_link", {
+        p_source: "lonpdmxdvbxuagqxztig", p_museum: profile.museum_id, p_user: user.id,
+        p_application: payload.applicationId, p_proof: proof,
+      });
+      if (error || data?.state !== "linked_requires_live_check" || typeof data.linkId !== "string" || !uuid.test(data.linkId)) {
+        return json({ state: "blocked", reason: "LINK_UNCONFIRMED" }, error?.code === "PT409" ? 409 : 403);
+      }
+      return json({ state: data.state, linkId: data.linkId });
+    }
+
     const financeAction = FINANCE_RPC[kind];
     if (financeAction) {
       const { profile, user } = await requirePermission(req, financeAction.permission);
