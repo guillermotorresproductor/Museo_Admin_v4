@@ -22,6 +22,8 @@ on:
       - 'tests/membership-preview-browser.py'
       - 'tests/membership-http*'
       - 'tests/membership-bridge-readiness.test.sql'
+      - 'tests/membership-finance*'
+      - 'js/membership-finance-reconciliation.cjs'
       - 'supabase/functions/institutional-data-bridge/index.ts'
       - '.github/workflows/membership-foundation.yml'
 permissions:
@@ -31,7 +33,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: node --test tests/membership-domain.test.cjs tests/membership-application.test.cjs tests/membership-activation-gateway.test.cjs tests/membership-session-resolver.test.cjs tests/membership-rpc-client.test.cjs tests/membership-intake-client.test.cjs tests/membership-intake-controller.test.cjs
+      - run: node --test tests/membership-domain.test.cjs tests/membership-application.test.cjs tests/membership-activation-gateway.test.cjs tests/membership-session-resolver.test.cjs tests/membership-rpc-client.test.cjs tests/membership-intake-client.test.cjs tests/membership-intake-controller.test.cjs tests/membership-finance-reconciliation.test.cjs
   postgres-contract:
     runs-on: ubuntu-latest
     services:
@@ -69,6 +71,7 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-request-recovery-candidate.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/membership-intake.test.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/membership-bridge-readiness.test.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/membership-finance-evidence.test.sql
   preview-browser:
     runs-on: ubuntu-24.04
     steps:
