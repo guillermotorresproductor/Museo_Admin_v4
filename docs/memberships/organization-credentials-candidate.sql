@@ -22,7 +22,7 @@ declare u uuid; a membership_workflow.applications%rowtype; token text; d date:=
 begin
  u:=membership_api_private.require_actor(p_org,'memberships.manage');
  select * into a from membership_workflow.applications where organization_id=p_org and id=p_app for update;
- if not found or a.state<>'approved' or d not between a.effective_start and a.effective_end or not exists(select 1 from public.museum_members m where m.organization_id=p_org and m.id=a.member_id and m.status='Activo' and d between m.start_date and m.expiration_date) then raise exception 'CREDENTIAL_NOT_ELIGIBLE';end if;
+ if not found or a.plan_code='mecenas-musical' or a.state<>'approved' or d not between a.effective_start and a.effective_end or not exists(select 1 from public.museum_members m where m.organization_id=p_org and m.id=a.member_id and m.status='Activo' and d between m.start_date and m.expiration_date) then raise exception 'CREDENTIAL_NOT_ELIGIBLE';end if;
  update membership_workflow.credentials set revoked_by=u,revoked_at=clock_timestamp() where organization_id=p_org and application_id=p_app and revoked_at is null;
  token:='IM1-'||replace(gen_random_uuid()::text,'-','')||replace(gen_random_uuid()::text,'-','');
  insert into membership_workflow.credentials(organization_id,application_id,token_hash,issued_by) values(p_org,p_app,sha256(convert_to(token,'UTF8')),u);

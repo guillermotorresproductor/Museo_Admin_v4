@@ -4,6 +4,7 @@ alter table membership_workflow.applications add column submitted_payload jsonb,
  add column submitted_member jsonb, add column plan_snapshot jsonb,
  add column review_reference text,
  add column special_eligibility_confirmed boolean not null default false;
+create unique index mecenas_agreement_no_reuse on membership_workflow.applications(organization_id,upper(btrim(submitted_payload->'contact'->'mecenasAgreement'->>'agreementReference'))) where plan_code='mecenas-musical';
 -- A closed request key is a durable fence against delayed HTTP retries.
 create table membership_workflow.closed_request_keys(
  organization_id uuid not null references public.organizations(id) on delete restrict,
@@ -39,10 +40,10 @@ declare
  p public.membership_plans%rowtype; b jsonb; payload jsonb; n integer; adults integer:=0; minors integer:=0;
  cents bigint; d date:=(clock_timestamp() at time zone 'America/Puerto_Rico')::date;
  mid uuid:=gen_random_uuid(); aid uuid; i integer:=0;
- contact_name text; phone_number text; organization_name_value text; consents jsonb; normalized_contact jsonb;
+ contact_name text; phone_number text; organization_name_value text; consents jsonb; normalized_contact jsonb; agreement jsonb; agreement_cents bigint;
 begin
  u:=membership_api_private.require_actor(p_org,'memberships.manage');
- if p_code is null or p_code not in ('individual','familiar','pequenos-melomanos','comunidad-especial','cortesia-anual','amigo-musica','colaborador-cultural','socio-ejecutivo','socio-fundador','fundador-distinguido','fundador-patron','patrocinador','corporativo','benefactor') then raise exception 'PLAN_NOT_ENABLED';end if;
+ if p_code is null or p_code not in ('individual','familiar','pequenos-melomanos','comunidad-especial','cortesia-anual','amigo-musica','colaborador-cultural','socio-ejecutivo','socio-fundador','fundador-distinguido','fundador-patron','patrocinador','corporativo','benefactor','mecenas-musical') then raise exception 'PLAN_NOT_ENABLED';end if;
  if p_key is null or length(btrim(p_key)) not between 1 and 100 or p_version is null or length(btrim(p_version)) not between 1 and 100
  or p_first is null or length(btrim(p_first)) not between 1 and 160 or p_last is null or length(btrim(p_last)) not between 1 and 160
  or p_email is null or length(p_email)>254 or p_email !~ '^[^[:space:]@]+@[^[:space:]@]+[.][^[:space:]@]+$'
@@ -62,9 +63,9 @@ begin
  or (p_code='pequenos-melomanos' and adults<>0)
  or (p_code='individual' and (adults<>1 or minors<>0))
  or (p_code='comunidad-especial' and n<>1)
- or (p_code in ('patrocinador','corporativo','benefactor') and (n<>1 or adults<>1))
+ or (p_code in ('patrocinador','corporativo','benefactor','mecenas-musical') and (n<>1 or adults<>1))
  or (p_code='cortesia-anual' and n<>1) then raise exception 'INVALID_BENEFICIARIES';end if;
- if jsonb_typeof(p_contact) is distinct from 'object' or (p_contact-array['contactName','phone','consents','organizationName'])<>'{}'::jsonb then raise exception 'INVALID_CONTACT';end if;
+ if jsonb_typeof(p_contact) is distinct from 'object' or (p_contact-array['contactName','phone','consents','organizationName','mecenasAgreement'])<>'{}'::jsonb then raise exception 'INVALID_CONTACT';end if;
  if p_contact ? 'contactName' and jsonb_typeof(p_contact->'contactName') is distinct from 'string' then raise exception 'INVALID_CONTACT';end if;
  contact_name:=coalesce(nullif(btrim(p_contact->>'contactName'),''),btrim(p_first)||' '||btrim(p_last));
  if length(contact_name)>160 or (minors>0 and nullif(btrim(p_contact->>'contactName'),'') is null) then raise exception 'CONTACT_REQUIRED';end if;
@@ -72,6 +73,7 @@ begin
  if p_contact ? 'organizationName' and jsonb_typeof(p_contact->'organizationName') is distinct from 'string' then raise exception 'INVALID_CONTACT';end if;
  organization_name_value:=nullif(btrim(p_contact->>'organizationName'),'');
  if p_code in ('patrocinador','corporativo','benefactor') then if organization_name_value is null or length(organization_name_value)>200 then raise exception 'ORGANIZATION_NAME_REQUIRED';end if;
+ elsif p_code='mecenas-musical' then if length(organization_name_value)>200 then raise exception 'INVALID_CONTACT';end if;
  elsif organization_name_value is not null then raise exception 'INVALID_CONTACT';end if;
  phone_number:=nullif(btrim(p_contact->>'phone'),'');
  if length(phone_number)>40 then raise exception 'INVALID_CONTACT';end if;
@@ -79,6 +81,16 @@ begin
  if jsonb_typeof(consents) is distinct from 'object' or (consents-array['email','sms','analytics'])<>'{}'::jsonb or exists(select 1 from jsonb_each(consents) where jsonb_typeof(value)<>'boolean') then raise exception 'INVALID_CONSENT';end if;
  consents:=jsonb_build_object('email',coalesce((consents->>'email')::boolean,false),'sms',coalesce((consents->>'sms')::boolean,false),'analytics',coalesce((consents->>'analytics')::boolean,false));
  normalized_contact:=jsonb_build_object('contactName',contact_name,'phone',phone_number,'consents',consents,'organizationName',organization_name_value);
+ if p_code='mecenas-musical' then
+  agreement:=p_contact->'mecenasAgreement';
+  if jsonb_typeof(agreement) is distinct from 'object' or not(agreement ?& array['agreementReference','benefitsReference','amountCents']) or (agreement-array['agreementReference','benefitsReference','amountCents'])<>'{}'::jsonb
+  or jsonb_typeof(agreement->'agreementReference') is distinct from 'string' or length(btrim(agreement->>'agreementReference')) not between 3 and 200
+  or jsonb_typeof(agreement->'benefitsReference') is distinct from 'string' or length(btrim(agreement->>'benefitsReference')) not between 3 and 200
+  or jsonb_typeof(agreement->'amountCents') is distinct from 'number' or (agreement->>'amountCents') !~ '^[0-9]{1,15}$' then raise exception 'INVALID_MECENAS_AGREEMENT';end if;
+  agreement_cents:=(agreement->>'amountCents')::bigint;
+  if agreement_cents<2500000 then raise exception 'INVALID_MECENAS_AGREEMENT';end if;
+  normalized_contact:=normalized_contact||jsonb_build_object('mecenasAgreement',jsonb_build_object('agreementReference',upper(btrim(agreement->>'agreementReference')),'benefitsReference',btrim(agreement->>'benefitsReference'),'amountCents',agreement_cents));
+ elsif p_contact ? 'mecenasAgreement' then raise exception 'INVALID_MECENAS_AGREEMENT';end if;
  payload:=jsonb_build_object('version',p_version,'code',p_code,'first',btrim(p_first),'last',btrim(p_last),'email',lower(btrim(p_email)),'beneficiaries',p_beneficiaries,'contact',normalized_contact);
  -- Serialize identical request keys; no unbounded retries or duplicate pending member.
  perform pg_advisory_xact_lock(hashtextextended(p_org::text||':'||btrim(p_key),0));
@@ -88,10 +100,11 @@ begin
   if a.submitted_by is distinct from u or a.submitted_payload is distinct from payload then raise exception 'REQUEST_KEY_CONFLICT';end if;
   return a.id;
  end if;
- select * into p from public.membership_plans where organization_id=p_org and code=p_code and is_active and billing_period=case when p_code in ('socio-fundador','fundador-distinguido','fundador-patron') then 'one_time' else 'annual' end for share;
+ select * into p from public.membership_plans where organization_id=p_org and code=p_code and is_active and billing_period=case when p_code in ('socio-fundador','fundador-distinguido','fundador-patron') then 'one_time' when p_code='mecenas-musical' then 'annual_from' else 'annual' end for share;
  if not found then raise exception 'PLAN_NOT_AVAILABLE';end if;
  if p.price is null or p.price<0 or (p_code='pequenos-melomanos' and (p.sibling_price is null or p.sibling_price<0)) then raise exception 'INVALID_PRICE';end if;
  cents:=(p.price*100)::bigint;
+ if p_code='mecenas-musical' then if p.price*100<>trunc(p.price*100) or agreement_cents<greatest(cents,2500000) then raise exception 'INVALID_MECENAS_AGREEMENT';end if;cents:=agreement_cents;end if;
  if p_code='pequenos-melomanos' then cents:=cents+(n-1)*(p.sibling_price*100)::bigint;end if;
  if (p_code='cortesia-anual' and cents<>0) or (p_code<>'cortesia-anual' and cents<=0) then raise exception 'INVALID_PRICE';end if;
  -- Catalog version is an intake correlation label; authoritative pricing is the stored canonical plan snapshot.
@@ -119,6 +132,7 @@ begin
  if not found then raise exception 'FORBIDDEN';end if;
  u:=membership_api_private.require_actor(a.organization_id,'memberships.receipt.register');
  if p_revision is null or p_revision<1 then raise exception 'REVISION_CONFLICT';end if;
+ if a.plan_code='mecenas-musical' and not membership_workflow.mecenas_agreement_ready(a.organization_id,a.id,a.submitted_payload,a.expected_cents) then raise exception 'MECENAS_AGREEMENT_REQUIRED';end if;
  if a.plan_code='cortesia-anual' or p_cents is distinct from a.expected_cents or p_cents<=0
  or p_number is null or length(btrim(p_number)) not between 1 and 100 or p_source is null or length(btrim(p_source)) not between 1 and 200 then raise exception 'RECEIPT_NOT_VERIFIED';end if;
  -- A response lost after commit may be retried with the original revision and evidence.
@@ -153,6 +167,7 @@ begin
  perform membership_api_private.require_actor(a.organization_id,'executive.case.review');
  if p_reference is null or length(btrim(p_reference)) not between 3 and 200 then raise exception 'EVIDENCE_REQUIRED';end if;
  if a.plan_code in ('pequenos-melomanos','comunidad-especial') and p_eligibility_confirmed is distinct from true then raise exception 'SPECIAL_ELIGIBILITY_REQUIRED';end if;
+ if a.plan_code='mecenas-musical' and not membership_workflow.mecenas_agreement_ready(a.organization_id,a.id,a.submitted_payload,a.expected_cents) then raise exception 'MECENAS_AGREEMENT_REQUIRED';end if;
  -- Historical retry only, not another approval or another case.
  if a.state='pending_approval' and exists(select 1 from public.executive_cases c where c.organization_id=a.organization_id and c.id=a.executive_case_id and c.status in ('returned','rejected','cancelled')) then raise exception 'DECISION_REVIEW_REQUIRED';end if;
  if a.state in ('pending_approval','approved') and a.revision=(case a.state when 'approved' then p_revision+2 else p_revision+1 end) then
@@ -164,7 +179,7 @@ begin
  if not found or not membership_workflow.member_snapshot_matches(a.organization_id,a.id,a.submitted_member,to_jsonb(m)) or m.status<>'Pendiente' or m.executive_case_id is not null then raise exception 'MEMBER_CHANGED';end if;
  if a.plan_code<>'cortesia-anual' and not exists(select 1 from membership_workflow.verified_receipts r where r.organization_id=a.organization_id and r.application_id=a.id and r.revision=a.revision+1 and r.amount_cents=a.expected_cents and r.receipt_number=m.municipal_receipt_number) then raise exception 'RECEIPT_NOT_VERIFIED';end if;
  if not exists(select 1 from public.membership_plans p where p.organization_id=a.organization_id and p.code=a.plan_code and p.is_active and to_jsonb(p)=a.plan_snapshot) then raise exception 'PLAN_CHANGED';end if;
- cid:=public.create_executive_case(a.organization_id,'membership','museum_member',m.id,'Solicitud de membresía',null,'normal',null);
+ cid:=public.create_executive_case(a.organization_id,'membership','museum_member',m.id,'Solicitud de membresía',case when a.plan_code='mecenas-musical' then 'Mecenas: acuerdo '||(a.submitted_payload->'contact'->'mecenasAgreement'->>'agreementReference')||'; importe anual USD '||(a.expected_cents::numeric/100)::text||'; beneficios: '||(a.submitted_payload->'contact'->'mecenasAgreement'->>'benefitsReference') else null end,'normal',null);
  update public.museum_members set executive_case_id=cid,updated_by=u where id=m.id and organization_id=a.organization_id returning * into m;
  if public.submit_executive_case(cid) is distinct from true then raise exception 'EXECUTIVE_CASE_NOT_READY';end if;
  if public.mark_executive_case_ready(cid) is distinct from true then raise exception 'EXECUTIVE_CASE_NOT_READY';end if;

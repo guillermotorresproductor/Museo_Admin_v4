@@ -141,6 +141,25 @@ returns text language sql immutable set search_path='' as $f$
 $f$;
 revoke all on function membership_workflow.cancel_transition_allowed(uuid,uuid,jsonb,jsonb),membership_workflow.display_state(text,text) from public,anon,authenticated,service_role;
 
+-- A recorded verification of an independently authorized agreement, not a contract approval.
+create table membership_workflow.mecenas_agreement_verifications(
+ organization_id uuid not null,application_id uuid not null,request_id uuid not null unique,
+ agreement jsonb not null,verification_reference text not null,verified_by uuid not null,
+ verified_at timestamptz not null default clock_timestamp(),
+ primary key(organization_id,application_id),
+ foreign key(organization_id,application_id) references membership_workflow.applications(organization_id,id) on delete restrict
+);
+alter table membership_workflow.mecenas_agreement_verifications enable row level security;
+revoke all on membership_workflow.mecenas_agreement_verifications from public,anon,authenticated,service_role;
+create function membership_workflow.mecenas_agreement_ready(p_org uuid,p_app uuid,p_payload jsonb,p_cents bigint)
+returns boolean language sql stable security invoker set search_path='' as $f$
+ select exists(select 1 from membership_workflow.mecenas_agreement_verifications v where v.organization_id=p_org and v.application_id=p_app
+ and v.agreement=p_payload->'contact'->'mecenasAgreement' and v.agreement->'amountCents'=to_jsonb(p_cents)
+ and coalesce(public.user_has_organization_permission(v.verified_by,p_org,'executive.case.decide'),false)
+ and coalesce(public.user_credential_gate_open(v.verified_by,p_org),false))
+$f$;
+revoke all on function membership_workflow.mecenas_agreement_ready(uuid,uuid,jsonb,bigint) from public,anon,authenticated,service_role;
+
 create function membership_workflow.activate(p_organization uuid,p_actor uuid,p_application uuid,p_revision integer)
 returns uuid language plpgsql security invoker set search_path='' as $$
 declare
@@ -170,10 +189,11 @@ begin
  if m.plan_code is distinct from a.plan_code or m.amount_paid*100 is distinct from a.expected_cents then raise exception 'PLAN_OR_AMOUNT_CHANGED'; end if;
  -- This first adapter only supports annual fixed-price ordinary plans. Founder, corporate
  -- and negotiated terms require their own approved policy and benefit adapter.
- if a.plan_code not in ('pequenos-melomanos','comunidad-especial','individual','familiar','amigo-musica','colaborador-cultural','socio-ejecutivo','cortesia-anual','socio-fundador','fundador-distinguido','fundador-patron','patrocinador','corporativo','benefactor') then
+ if a.plan_code not in ('pequenos-melomanos','comunidad-especial','individual','familiar','amigo-musica','colaborador-cultural','socio-ejecutivo','cortesia-anual','socio-fundador','fundador-distinguido','fundador-patron','patrocinador','corporativo','benefactor','mecenas-musical') then
   raise exception 'PLAN_NOT_ENABLED';
  end if;
- if not exists(select 1 from public.membership_plans p where p.organization_id=p_organization and p.code=a.plan_code and p.is_active and p.billing_period=case when a.plan_code in ('socio-fundador','fundador-distinguido','fundador-patron') then 'one_time' else 'annual' end) then raise exception 'PLAN_NOT_AVAILABLE'; end if;
+ if not exists(select 1 from public.membership_plans p where p.organization_id=p_organization and p.code=a.plan_code and p.is_active and p.billing_period=case when a.plan_code in ('socio-fundador','fundador-distinguido','fundador-patron') then 'one_time' when a.plan_code='mecenas-musical' then 'annual_from' else 'annual' end) then raise exception 'PLAN_NOT_AVAILABLE'; end if;
+ if a.plan_code='mecenas-musical' and not membership_workflow.mecenas_agreement_ready(p_organization,a.id,to_jsonb(a)->'submitted_payload',a.expected_cents) then raise exception 'MECENAS_AGREEMENT_REQUIRED';end if;
  if m.start_date is null or m.start_date>v_today then raise exception 'TERM_REVIEW_REQUIRED'; end if;
  if a.plan_code='cortesia-anual' then
   if a.expected_cents<>0 or nullif(btrim(m.municipal_receipt_number),'') is not null then raise exception 'INVALID_COURTESY'; end if;
