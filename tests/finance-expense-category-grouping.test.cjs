@@ -80,5 +80,5 @@ test("INSTITUVA legal footer is identical across administrative modules",()=>{
   assert.match(page,/src="js\/app\.js\?/,path);
  }
  const finance=fs.readFileSync("finanzas.html","utf8");
- assert.match(finance,/finance=20261207-panel&amp;ui=20261211-finance-display/);
+ assert.match(finance,/finance=20261207-panel&amp;ui=20261214-finance-mmdpr-activation/);
 });

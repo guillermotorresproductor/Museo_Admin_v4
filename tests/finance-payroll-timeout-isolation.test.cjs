@@ -21,7 +21,9 @@ test("Expense payroll loads one month at a time and stops on timeout",()=>{
  assert.ok(start>=0 && end>start);
  const lazy=finance.slice(start,end);
  assert.match(lazy,/if \(payrollRequested \|\| payrollLoading\) return/);
- assert.match(lazy,/for \(let index = 0; index < 12; index \+= 1\)/);
+ assert.match(lazy,/const limit = reportCenterEnabled \? financeMovementMonthIndex\(puertoRicoToday\(\),financeYear,fiscalYearStartMonth\)\+1 : 12;/);
+ assert.match(lazy,/for \(let index = 0; index < limit; index \+= 1\)/);
+ assert.match(lazy,/context\.ensure\(\);[\s\S]*?await supabasePost\("\/rest\/v1\/rpc\/payroll_actual"[\s\S]*?context\.ensure\(\);/);
  assert.match(lazy,/await supabasePost\("\/rest\/v1\/rpc\/payroll_actual"/);
  assert.match(lazy,/break; \/\/ fail without starting 11 more expensive payroll queries/);
 });
@@ -38,8 +40,9 @@ test("Other finance tabs remain accessible and unchanged",()=>{
  assert.match(finance,/financeApplyReconciledCheckMovements\(movementRows, reconciledCheckMovements\)/);
 });
 
+for (const reportCenterEnabled of [false, true]) {
 for (const role of ["Administrador General", "Director Ejecutivo", "Gerente Administrativo"]) {
- test("Finanzas conserva la navegación y permite reintentar para " + role, async () => {
+ test("Finanzas conserva la navegación y permite reintentar para " + role + " (reportes: " + reportCenterEnabled + ")", async () => {
   const vm = require("node:vm");
   const start = finance.indexOf("    const loading = module.querySelector");
   const end = finance.indexOf("    sensitiveGate.init();", start);
@@ -47,6 +50,7 @@ for (const role of ["Administrador General", "Director Ejecutivo", "Gerente Admi
   const elements = new Map();
   const context = {
     module: {
+      dataset: {},
       querySelector(key) {
         const element = { style: {}, addEventListener(event, handler) { this[event] = handler; } };
         elements.set(key, element);
@@ -56,6 +60,9 @@ for (const role of ["Administrador General", "Director Ejecutivo", "Gerente Admi
     gate: {}, loginForm: {}, loginMessage: {}, loginFallback: {},
     isSensitiveModuleUnlocked: () => true,
     hasPermission: permission => permission === "finance.read",
+    reportCenterEnabled, performance: { now: () => 100 },
+    financeLoadVersion: 0, financeCoreReady: false, financeBudgetPromise: null, financeBudgetError: "",
+    payrollRealMonths: Array(12).fill(null), payrollRequested: false, payrollLoading: false, payrollLoadError: "",
     budgetReady: false, renderPanel() {}, independentTab: () => false, canExport: () => true,
     refreshCurrentPermissions: async () => {}, verifyFinanceProfile: async () => {}, setSyncStatus() {},
     syncFinanceFromSupabase: async () => { throw new Error("canceling statement due to statement timeout"); },
@@ -83,7 +90,9 @@ for (const role of ["Administrador General", "Director Ejecutivo", "Gerente Admi
   assert.equal(retry.hidden, false);
   context.syncFinanceFromSupabase = async () => {};
   await retry.click();
-  assert.equal(context.budgetReady, true);
+  assert.equal(context.financeCoreReady, true);
+  assert.equal(context.budgetReady, !reportCenterEnabled);
+  assert.equal(elements.get("[data-finance-exports]").hidden, reportCenterEnabled);
   assert.equal(retry.hidden, true);
   context.hasPermission = () => false;
   await retry.click();
@@ -91,17 +100,23 @@ for (const role of ["Administrador General", "Director Ejecutivo", "Gerente Admi
 });
 
 }
+}
 
 test("Budget pagination retries the current cursor without losing or repeating records", async () => {
-  const start = finance.indexOf("    const records = [];", finance.indexOf("const syncFinanceFromSupabase"));
-  const end = finance.indexOf("    rows = rowsFromFinanceRecords", start);
-  const read = new Function("supabaseGet", "currentProfile", "financeYear",
-    "return (async () => {" + finance.slice(start, end) + "return records;})()");
+  const start = finance.indexOf("  const loadFinanceBudgetRecords = async");
+  const end = finance.indexOf("  // Read the selected month", start);
+  assert.ok(start >= 0 && end > start);
+  const load = new Function("supabaseGet", "financeMonths", finance.slice(start,end) + "\nreturn loadFinanceBudgetRecords;");
+  const ctx = { museum: "test", ensure() {} };
+  const read = (get, context = ctx, month = null) => load(get, ["Septiembre"])(context, 2026, month);
   const line = { name: "Prueba", category: "Prueba", record_type: "income", counts_in_operating_balance: true };
-  const all = Array.from({ length: 137 }, (_, n) => ({ id: n + 1, finance_budget_lines: line }));
+  const all = Array.from({ length: 137 }, (_, n) => ({ id: n + 1, month: "Septiembre", year: 2026, finance_budget_lines: line }));
   let retried = false;
   const mock = async path => {
     const params = new URL(path, "https://example.test").searchParams;
+    assert.equal(params.get("museum_id"), "eq.test");
+    assert.equal(params.get("year"), "eq.2026");
+    assert.equal(params.get("order"), "id.asc");
     const cursor = Number((params.get("id") || "gt.0").slice(3));
     const limit = Number(params.get("limit"));
     if (cursor && limit === 64 && !retried) {
@@ -110,10 +125,13 @@ test("Budget pagination retries the current cursor without losing or repeating r
     }
     return all.filter(row => row.id > cursor).slice(0, limit);
   };
-  const result = await read(mock, { museum_id: "test" }, 2026);
+  const result = await read(mock);
   assert.ok(retried);
   assert.deepEqual(result.map(row => row.id), all.map(row => row.id));
   let calls = 0;
-  await assert.rejects(read(async () => { calls++; throw Error("statement timeout"); }, { museum_id: "test" }, 2026));
+  await assert.rejects(read(async () => { calls++; throw Error("statement timeout"); }), /statement timeout/);
   assert.equal(calls, 4);
+  await assert.rejects(read(async () => { throw Error("unexpected request"); }, {museum:"test", ensure(){throw Error("Sesión financiera no autorizada.");}}), /Sesión financiera no autorizada/);
+  await assert.rejects(read(async () => [{...all[0],month:"Octubre"}],ctx,"Septiembre"), /período presupuestario distinto/);
+  await assert.rejects(read(async () => [{...all[0],finance_budget_lines:null}]), /renglón canónico/);
 });

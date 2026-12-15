@@ -6,7 +6,10 @@ const paths=["dashboard.html","administracion.html","finanzas.html","recursos-hu
 test("AI-enabled app/config cache versions are consistent across major museum modules",()=>{
   for(const path of paths){
     const content=fs.readFileSync(path,"utf8");
-    assert.match(content,/src="js\/config\.js\?v=20261126-ai-cross-module-1"/,path);
+    const configScript = content.match(/src="(js\/config\.js\?[^"]+)"/);
+    assert.ok(configScript, path);
+    const configParams = new URL(configScript[1].replaceAll("&amp;", "&"), "https://example.test").searchParams;
+    assert.equal(configParams.get("v"), path === "finanzas.html" ? "20261214-finance-preview-lock" : "20261126-ai-cross-module-1", path);
     const appScript = content.match(/src="(js\/app\.js\?[^"]+)"/);
     assert.ok(appScript, path);
     const params = new URL(appScript[1].replaceAll("&amp;", "&"), "https://example.test").searchParams;
