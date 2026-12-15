@@ -1,0 +1,28 @@
+-- Candidate only, after intake/status/executive integration. Native CENTRAL workspace.
+begin;
+create function membership_api_private.workspace(p_org uuid)
+returns jsonb language plpgsql security definer set search_path='' as $workspace$
+begin
+ perform membership_api_private.require_actor(p_org,'memberships.manage');
+ return jsonb_build_object(
+ 'organizationId',p_org,
+ 'plans',coalesce((select jsonb_agg(jsonb_build_object('code',p.code,'priceCents',(p.price*100)::bigint,'siblingCents',case when p.sibling_price is null then null else (p.sibling_price*100)::bigint end) order by p.code)
+ from public.membership_plans p where p.organization_id=p_org and p.is_active and p.billing_period='annual' and p.code in ('individual','familiar','pequenos-melomanos','cortesia-anual')),'[]'::jsonb),
+ 'applications',coalesce((select jsonb_agg(to_jsonb(q) order by q."applicationId") from (
+ select a.id as "applicationId",a.revision,a.state,a.plan_code as "planCode",a.expected_cents as "expectedCents",
+ (m.amount_paid*100)::bigint as "paidCents",a.currency,
+ exists(select 1 from membership_workflow.verified_receipts r where r.organization_id=p_org and r.application_id=a.id and r.amount_cents=a.expected_cents) as "receiptVerified",
+ a.executive_case_id as "executiveCaseId",case when a.state='approved' then m.member_number else null end as "memberNumber",
+ m.first_name||' '||m.last_name as "holderName",
+ a.effective_start as "startDate",a.effective_end as "expirationDate"
+ from membership_workflow.applications a join public.museum_members m on m.organization_id=a.organization_id and m.id=a.member_id
+ where a.organization_id=p_org order by a.id limit 101
+ ) q),'[]'::jsonb));
+end $workspace$;
+revoke all on function membership_api_private.workspace(uuid) from public,anon,authenticated,service_role;
+grant execute on function membership_api_private.workspace(uuid) to authenticated;
+create function public.membership_native_workspace(p_org uuid)
+returns jsonb language sql security invoker set search_path='' as $wrapper$ select membership_api_private.workspace(p_org) $wrapper$;
+revoke all on function public.membership_native_workspace(uuid) from public,anon,authenticated,service_role;
+grant execute on function public.membership_native_workspace(uuid) to authenticated;
+commit;

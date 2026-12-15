@@ -24,6 +24,8 @@ begin
  set local role authenticated;
  begin perform public.membership_submit_request(other,'key','v1','individual','Ficticio','Uno','test@example.invalid',people,contact);raise exception 'CROSS_TENANT_ALLOWED';exception when others then if sqlerrm<>'FORBIDDEN' then raise;end if;end;
  aid:=public.membership_submit_request(org,'key','v1','individual','Ficticio','Uno','test@example.invalid',people,contact);
+ if jsonb_array_length(public.membership_native_workspace(org)->'applications')<>1 or public.membership_native_workspace(org)->'plans'->0->>'code'<>'individual' then raise exception 'WORKSPACE_WRONG';end if;
+ begin perform public.membership_native_workspace(other);raise exception 'CROSS_WORKSPACE_ALLOWED';exception when others then if sqlerrm<>'FORBIDDEN' then raise;end if;end;
  if (public.membership_request_status(aid)->>'paidCents')::integer<>0 or public.membership_request_status(aid)->>'state'<>'pending_review' then raise exception 'STATUS_WRONG';end if;
  begin perform public.membership_request_status(gen_random_uuid());raise exception 'UNKNOWN_STATUS_ALLOWED';exception when others then if sqlerrm<>'FORBIDDEN' then raise;end if;end;
  if public.membership_submit_request(org,'key','v1','individual','Ficticio','Uno','test@example.invalid',people,contact) is distinct from aid then raise exception 'REPLAY_FAILED';end if;

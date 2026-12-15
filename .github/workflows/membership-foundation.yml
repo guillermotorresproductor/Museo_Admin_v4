@@ -65,6 +65,7 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f tests/membership-intake-fixtures.sql
           psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-intake-candidate.sql
           psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-status-candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-native-workspace-candidate.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/membership-intake.test.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/membership-bridge-readiness.test.sql
   preview-browser:
