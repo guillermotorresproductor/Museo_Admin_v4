@@ -2,7 +2,7 @@
 begin;
 do $test$
 declare
- token1 text; token2 text; benefit_request uuid:=gen_random_uuid(); visit_id uuid:=gen_random_uuid();
+ token1 text; token2 text; corporate_request uuid:=gen_random_uuid(); member_count bigint; benefit_request uuid:=gen_random_uuid(); visit_id uuid:=gen_random_uuid();
  org uuid:='71000000-0000-4000-8000-000000000001';
  other uuid:='71000000-0000-4000-8000-000000000002';
  clerk uuid:='72000000-0000-4000-8000-000000000001';
@@ -190,5 +190,41 @@ begin
  if (select count(*) from membership_workflow.founder_certificates where application_id=aid)<>1 then raise exception 'DUPLICATE_CERTIFICATE';end if;
  if (select count(*) from membership_workflow.verified_receipts where application_id=aid)<>1 then raise exception 'DUPLICATE_FOUNDER_RECEIPT';end if;
  begin update membership_workflow.founder_certificates set certificate_number=99 where application_id=aid;raise exception 'CERTIFICATE_EDIT_ALLOWED';exception when others then if sqlerrm<>'BENEFIT_HISTORY_IMMUTABLE' then raise;end if;end;
+ -- Corporate: synthetic approved parent term and one receipt; no extra members.
+ insert into public.membership_plans(organization_id,code,is_active,billing_period,price) values(org,'patrocinador',true,'annual',2500);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',clerk,'session_id',s1,'role','authenticated')::text,true);
+ set local role authenticated;
+ begin perform public.membership_submit_request(org,'corp-no-policy','v1','patrocinador','Persona','Representante','corp@example.invalid',people,'{"organizationName":"Empresa ficticia"}');raise exception 'UNAPPROVED_CORPORATE';exception when others then if sqlerrm<>'CORPORATE_POLICY_NOT_APPROVED' then raise;end if;end;
+ reset role;
+ insert into membership_workflow.corporate_policies values(org,'patrocinador','synthetic-corp-v1',3,25,'annual_from_approval','parent_term',null,executive,clock_timestamp());
+ insert into membership_workflow.corporate_policy_selection values(org,'patrocinador','synthetic-corp-v1');
+ set local role authenticated;
+ aid:=public.membership_submit_request(org,'corp','v1','patrocinador','Persona','Representante','corp@example.invalid',people,'{"organizationName":"Empresa ficticia"}');
+ reset role;
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',reviewer,'session_id',s2,'role','authenticated')::text,true);
+ set local role authenticated;
+ perform public.membership_record_verified_receipt(aid,1,'CORP-001','synthetic-corporate-receipt',250000);
+ cid:=public.membership_review_request(aid,1,'synthetic-corporate-review');
+ reset role;
+ update public.executive_cases set status='approved' where id=cid;
+ insert into public.executive_decisions values(gen_random_uuid(),org,cid,'approve',executive,'approved',clock_timestamp());
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',executive,'session_id',s3,'role','authenticated')::text,true);
+ set local role authenticated;
+ perform public.membership_activate_approved(aid,2);
+ reset role;
+ select count(*) into member_count from public.museum_members;
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',reviewer,'session_id',s2,'role','authenticated')::text,true);
+ set local role authenticated;
+ if (public.membership_corporate_balance(org,aid)->'familySlots'->>'remaining')::integer<>3 then raise exception 'CORPORATE_BALANCE_WRONG';end if;
+ perform public.membership_corporate_fulfill(org,aid,'family',1,corporate_request,'assignment-1','Representante ficticio 1',true);
+ perform public.membership_corporate_fulfill(org,aid,'family',1,corporate_request,'assignment-1','Representante ficticio 1',true);
+ perform public.membership_corporate_fulfill(org,aid,'family',1,gen_random_uuid(),'assignment-2','Representante ficticio 2',true);
+ perform public.membership_corporate_fulfill(org,aid,'family',1,gen_random_uuid(),'assignment-3','Representante ficticio 3',true);
+ if (public.membership_corporate_balance(org,aid)->'familySlots'->>'remaining')::integer<>0 then raise exception 'CORPORATE_BALANCE_WRONG';end if;
+ begin perform public.membership_corporate_fulfill(org,aid,'family',1,gen_random_uuid(),'assignment-4','Representante ficticio 4',true);raise exception 'EXCESS_CORPORATE_SLOT';exception when sqlstate 'PT409' then null;end;
+ begin perform public.membership_corporate_fulfill(org,aid,'courtesy_passes',1,gen_random_uuid(),'pass-1',null,true);raise exception 'UNDEFINED_PASS_VALIDITY_ALLOWED';exception when others then if sqlerrm<>'BENEFIT_VALIDITY_UNDEFINED' then raise;end if;end;
+ begin perform public.membership_corporate_balance(other,aid);raise exception 'FOREIGN_CORPORATE_ALLOWED';exception when others then if sqlerrm<>'FORBIDDEN' then raise;end if;end;
+ reset role;
+ if (select count(*) from public.museum_members)<>member_count or (select count(*) from membership_workflow.verified_receipts where application_id=aid)<>1 or (select count(*) from membership_workflow.corporate_fulfillments where application_id=aid)<>3 then raise exception 'CORPORATE_DUPLICATION';end if;
 end $test$;
 rollback;

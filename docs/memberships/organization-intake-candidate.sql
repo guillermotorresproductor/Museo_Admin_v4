@@ -38,10 +38,10 @@ declare
  p public.membership_plans%rowtype; b jsonb; payload jsonb; n integer; adults integer:=0; minors integer:=0;
  cents bigint; d date:=(clock_timestamp() at time zone 'America/Puerto_Rico')::date;
  mid uuid:=gen_random_uuid(); aid uuid; i integer:=0;
- contact_name text; phone_number text; consents jsonb; normalized_contact jsonb;
+ contact_name text; phone_number text; organization_name_value text; consents jsonb; normalized_contact jsonb;
 begin
  u:=membership_api_private.require_actor(p_org,'memberships.manage');
- if p_code is null or p_code not in ('individual','familiar','pequenos-melomanos','cortesia-anual','amigo-musica','colaborador-cultural','socio-ejecutivo','socio-fundador','fundador-distinguido','fundador-patron') then raise exception 'PLAN_NOT_ENABLED';end if;
+ if p_code is null or p_code not in ('individual','familiar','pequenos-melomanos','cortesia-anual','amigo-musica','colaborador-cultural','socio-ejecutivo','socio-fundador','fundador-distinguido','fundador-patron','patrocinador','corporativo','benefactor') then raise exception 'PLAN_NOT_ENABLED';end if;
  if p_key is null or length(btrim(p_key)) not between 1 and 100 or p_version is null or length(btrim(p_version)) not between 1 and 100
  or p_first is null or length(btrim(p_first)) not between 1 and 160 or p_last is null or length(btrim(p_last)) not between 1 and 160
  or p_email is null or length(p_email)>254 or p_email !~ '^[^[:space:]@]+@[^[:space:]@]+[.][^[:space:]@]+$'
@@ -60,18 +60,23 @@ begin
  if (p_code='familiar' and (adults not between 1 and 2 or minors>3))
  or (p_code='pequenos-melomanos' and adults<>0)
  or (p_code='individual' and (adults<>1 or minors<>0))
+ or (p_code in ('patrocinador','corporativo','benefactor') and (n<>1 or adults<>1))
  or (p_code='cortesia-anual' and n<>1) then raise exception 'INVALID_BENEFICIARIES';end if;
- if jsonb_typeof(p_contact) is distinct from 'object' or (p_contact-array['contactName','phone','consents'])<>'{}'::jsonb then raise exception 'INVALID_CONTACT';end if;
+ if jsonb_typeof(p_contact) is distinct from 'object' or (p_contact-array['contactName','phone','consents','organizationName'])<>'{}'::jsonb then raise exception 'INVALID_CONTACT';end if;
  if p_contact ? 'contactName' and jsonb_typeof(p_contact->'contactName') is distinct from 'string' then raise exception 'INVALID_CONTACT';end if;
  contact_name:=coalesce(nullif(btrim(p_contact->>'contactName'),''),btrim(p_first)||' '||btrim(p_last));
  if length(contact_name)>160 or (minors>0 and nullif(btrim(p_contact->>'contactName'),'') is null) then raise exception 'CONTACT_REQUIRED';end if;
  if p_contact ? 'phone' and jsonb_typeof(p_contact->'phone') not in ('string','null') then raise exception 'INVALID_CONTACT';end if;
+ if p_contact ? 'organizationName' and jsonb_typeof(p_contact->'organizationName') is distinct from 'string' then raise exception 'INVALID_CONTACT';end if;
+ organization_name_value:=nullif(btrim(p_contact->>'organizationName'),'');
+ if p_code in ('patrocinador','corporativo','benefactor') then if organization_name_value is null or length(organization_name_value)>200 then raise exception 'ORGANIZATION_NAME_REQUIRED';end if;
+ elsif organization_name_value is not null then raise exception 'INVALID_CONTACT';end if;
  phone_number:=nullif(btrim(p_contact->>'phone'),'');
  if length(phone_number)>40 then raise exception 'INVALID_CONTACT';end if;
  consents:=coalesce(p_contact->'consents','{}'::jsonb);
  if jsonb_typeof(consents) is distinct from 'object' or (consents-array['email','sms','analytics'])<>'{}'::jsonb or exists(select 1 from jsonb_each(consents) where jsonb_typeof(value)<>'boolean') then raise exception 'INVALID_CONSENT';end if;
  consents:=jsonb_build_object('email',coalesce((consents->>'email')::boolean,false),'sms',coalesce((consents->>'sms')::boolean,false),'analytics',coalesce((consents->>'analytics')::boolean,false));
- normalized_contact:=jsonb_build_object('contactName',contact_name,'phone',phone_number,'consents',consents);
+ normalized_contact:=jsonb_build_object('contactName',contact_name,'phone',phone_number,'consents',consents,'organizationName',organization_name_value);
  payload:=jsonb_build_object('version',p_version,'code',p_code,'first',btrim(p_first),'last',btrim(p_last),'email',lower(btrim(p_email)),'beneficiaries',p_beneficiaries,'contact',normalized_contact);
  -- Serialize identical request keys; no unbounded retries or duplicate pending member.
  perform pg_advisory_xact_lock(hashtextextended(p_org::text||':'||btrim(p_key),0));
@@ -89,8 +94,8 @@ begin
  if (p_code='cortesia-anual' and cents<>0) or (p_code<>'cortesia-anual' and cents<=0) then raise exception 'INVALID_PRICE';end if;
  -- Catalog version is an intake correlation label; authoritative pricing is the stored canonical plan snapshot.
  -- Do not mark unpaid requests as revenue.
- insert into public.museum_members(id,organization_id,member_number,first_name,last_name,email,phone,plan_code,status,start_date,expiration_date,amount_paid,email_consent,sms_consent,analytics_consent,consent_updated_at,created_by,updated_by)
- values(mid,p_org,'PENDING-'||mid::text,btrim(p_first),btrim(p_last),lower(btrim(p_email)),phone_number,p_code,'Pendiente',d,(d+interval '1 year')::date-1,0,(consents->>'email')::boolean,(consents->>'sms')::boolean,(consents->>'analytics')::boolean,clock_timestamp(),u,u) returning * into m;
+ insert into public.museum_members(id,organization_id,member_number,first_name,last_name,email,phone,organization_name,plan_code,status,start_date,expiration_date,amount_paid,email_consent,sms_consent,analytics_consent,consent_updated_at,created_by,updated_by)
+ values(mid,p_org,'PENDING-'||mid::text,btrim(p_first),btrim(p_last),lower(btrim(p_email)),phone_number,organization_name_value,p_code,'Pendiente',d,(d+interval '1 year')::date-1,0,(consents->>'email')::boolean,(consents->>'sms')::boolean,(consents->>'analytics')::boolean,clock_timestamp(),u,u) returning * into m;
  insert into membership_workflow.applications(organization_id,member_id,request_key,catalog_version,plan_code,expected_cents,currency,submitted_by,submitted_payload,submitted_member,plan_snapshot)
  values(p_org,mid,btrim(p_key),p_version,p_code,cents,'USD',u,payload,to_jsonb(m),to_jsonb(p)) returning id into aid;
  for b in select value from jsonb_array_elements(p_beneficiaries) loop

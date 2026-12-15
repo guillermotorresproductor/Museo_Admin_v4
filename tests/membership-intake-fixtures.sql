@@ -1,5 +1,5 @@
 -- Supplemental disposable schema fields matching the canonical Development projection.
-alter table public.museum_members add column first_name text,add column last_name text,add column email text,add column created_by uuid,add column phone text,add column email_consent boolean not null default false,add column sms_consent boolean not null default false,add column analytics_consent boolean not null default false,add column consent_updated_at timestamptz;
+alter table public.museum_members add column first_name text,add column last_name text,add column email text,add column created_by uuid,add column phone text,add column organization_name text,add column email_consent boolean not null default false,add column sms_consent boolean not null default false,add column analytics_consent boolean not null default false,add column consent_updated_at timestamptz;
 alter table public.membership_plans add column price numeric(12,2),add column sibling_price numeric(12,2);
 -- Stubs of existing executive functions. Real implementation is separately verified in full Supabase.
 create function public.create_executive_case(uuid,text,text,uuid,text,text,text,timestamptz)
