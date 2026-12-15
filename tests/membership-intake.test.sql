@@ -2,7 +2,7 @@
 begin;
 do $test$
 declare
- token1 text; token2 text;
+ token1 text; token2 text; visit_id uuid:=gen_random_uuid();
  org uuid:='71000000-0000-4000-8000-000000000001';
  other uuid:='71000000-0000-4000-8000-000000000002';
  clerk uuid:='72000000-0000-4000-8000-000000000001';
@@ -75,7 +75,14 @@ begin
  begin perform public.membership_validate_credential(other,token1);raise exception 'FOREIGN_CREDENTIAL_ALLOWED';exception when others then if sqlerrm<>'FORBIDDEN' then raise;end if;end;
  token2:=public.membership_issue_credential(org,aid);
  if token1=token2 or (public.membership_validate_credential(org,token1)->>'valid')::boolean is distinct from false or (public.membership_validate_credential(org,token2)->>'valid')::boolean is distinct from true then raise exception 'ROTATION_FAILED';end if;
+ begin perform public.membership_admit_credential(org,token2,visit_id,false);raise exception 'UNCONFIRMED_ADMISSION_ALLOWED';exception when others then if sqlerrm<>'IDENTITY_CONFIRMATION_REQUIRED' then raise;end if;end;
+ if public.membership_admit_credential(org,token1,visit_id,true)->>'state'<>'invalid' then raise exception 'OLD_TOKEN_ADMITTED';end if;
+ if public.membership_admit_credential(org,token2,visit_id,true)->>'state'<>'admitted' or (public.membership_admit_credential(org,token2,visit_id,true)->>'attendanceRecorded')::boolean is distinct from true then raise exception 'ADMISSION_FAILED';end if;
+ reset role;
+ if (select count(*) from public.membership_attendance where member_id=mid)<>1 then raise exception 'VISIT_DUPLICATED';end if;
+ set local role authenticated;
  if public.membership_revoke_credential(org,aid) is distinct from true or (public.membership_validate_credential(org,token2)->>'valid')::boolean is distinct from false then raise exception 'REVOCATION_FAILED';end if;
+ if public.membership_admit_credential(org,token2,gen_random_uuid(),true)->>'state'<>'invalid' then raise exception 'REVOKED_ADMITTED';end if;
  reset role;
  if has_table_privilege('authenticated','membership_workflow.credentials','SELECT') or has_function_privilege('anon','public.membership_validate_credential(uuid,text)','EXECUTE') then raise exception 'CREDENTIAL_GRANT';end if;
  if (select count(*) from membership_workflow.credentials where application_id=aid)<>2 then raise exception 'CREDENTIAL_HISTORY_LOST';end if;
