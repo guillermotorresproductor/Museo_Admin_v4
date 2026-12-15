@@ -79,11 +79,11 @@ begin
  if new.organization_id is distinct from old.organization_id or new.id is distinct from old.id then raise exception 'MEMBERSHIP_IDENTITY_IMMUTABLE';end if;
  select * into a from membership_workflow.applications where organization_id=old.organization_id and member_id=old.id;
  if a.state='cancelled' and membership_workflow.cancel_transition_allowed(old.organization_id,a.id,to_jsonb(old),to_jsonb(new)) then return new;end if;
- if a.state='cancelled' then raise exception 'MEMBERSHIP_WORKFLOW_REQUIRED';end if;
  if membership_workflow.consent_projection(to_jsonb(old)) is distinct from membership_workflow.consent_projection(to_jsonb(new)) then
   if a.id is not null and membership_workflow.consent_transition_allowed(old.organization_id,a.id,to_jsonb(old),to_jsonb(new)) then return new;end if;
   raise exception 'CONSENT_WORKFLOW_REQUIRED';
  end if;
+ if a.state='cancelled' then raise exception 'MEMBERSHIP_WORKFLOW_REQUIRED';end if;
  if old.status in ('Activo','Vencido') and new.status='Activo' then
   if membership_workflow.renewal_transition_allowed(old,new) then return new;end if;
  end if;

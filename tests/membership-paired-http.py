@@ -103,7 +103,9 @@ db(5432,f"insert into public.test_permissions values('72000000-0000-4000-8000-00
 # Exercise actual canonical return and governed correction of the review reference.
 returned=str(uuid.UUID(ok(rpc(CENTRAL,"decide_executive_case",{**decision,"target_action":"return","target_reason":"Revisar evidencia"},executive))))
 assert ok(rpc(CENTRAL,"membership_request_status",{"p_app":a},clerk))["state"]=="returned"
-denied(rpc(CENTRAL,"submit_executive_case",{"$1":case},reviewer))
+direct=rpc(CENTRAL,"submit_executive_case",{"target_case_id":case},reviewer)
+denied(direct)
+assert direct[1].get("message")=="MEMBERSHIP_RESUBMISSION_REQUIRED",direct
 resubmit={"p_org":ORG,"p_app":a,"p_request":str(uuid.uuid4()),"p_reference":"corrected-review","p_confirm":True}
 denied(rpc(CENTRAL,"membership_resubmit_returned",resubmit,clerk))
 assert ok(rpc(CENTRAL,"membership_resubmit_returned",resubmit,reviewer))=={"state":"pending_approval","caseId":case}

@@ -46,6 +46,13 @@ revoke all on function public.decide_executive_case(uuid,text,text) from public,
 grant execute on function public.decide_executive_case(uuid,text,text) to authenticated;
 \ir ../docs/memberships/organization-executive-integration-candidate.sql
 
--- The isolated create/submit fixture supports the actual canonical returned->in_review transition.
-create or replace function public.submit_executive_case(uuid) returns boolean language plpgsql as $case$
-begin update public.executive_cases set status='in_review' where id=$1 and status in ('draft','returned') and created_by_user_id=auth.uid();return found;end $case$;
+-- Exact callable shape and owner context for the returned-case submit fixture.
+-- Actual canonical return/approve uses the pinned function above. Dependencies remain synthetic.
+drop function public.submit_executive_case(uuid);
+create function public.submit_executive_case(target_case_id uuid) returns boolean language plpgsql security definer set search_path='' as $case$
+begin
+ if not exists(select 1 from public.executive_cases c where c.id=target_case_id and c.created_by_user_id=auth.uid() and public.user_has_organization_permission(auth.uid(),c.organization_id,'executive.case.submit')) then raise exception 'FORBIDDEN';end if;
+ update public.executive_cases set status='in_review' where id=target_case_id and status in ('draft','returned');return found;
+end $case$;
+revoke all on function public.submit_executive_case(uuid) from public,anon,service_role;
+grant execute on function public.submit_executive_case(uuid) to authenticated;
