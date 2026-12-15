@@ -155,7 +155,7 @@ function financeReportsMount(panel, ctx) {
     try{
       await ctx.revalidate();
       if(!alive()||!permitted(selected)||id!==seq) return;
-      if(["summary","budget","execution"].includes(selected) && ctx.ensureBudget) await ctx.ensureBudget();
+      const monthBudget=["summary","budget","execution"].includes(selected)?array(await ctx.monthBudget(month)):null;
       if(!alive()||!permitted(selected)||id!==seq) return;
       if(selected==="income"||selected==="expense"){
         const type=selected==="income"?"income":"expense";
@@ -201,10 +201,10 @@ function financeReportsMount(panel, ctx) {
         report.rows=rows.map(d=>[d.user_name,prTime(d.created_at),d.concept,d.month,number(d.old_amount),number(d.new_amount)]);report.money=[4,5];
         report.note="Hasta 250 cambios recientes del año fiscal del registro presupuestario, antes de aplicar filtros. No es un listado de transacciones ni certifica el historial completo."+ (cutoff?" Se excluyen pruebas y cambios de transición; consulte el archivo autorizado.":"");
       }else{
-        const i=ctx.months().indexOf(month), budget=ctx.budget(), real=ctx.real(), periodRows=budget.map(r=>({...r,values:[r.values[i]]}));
+        const i=ctx.months().indexOf(month), budget=monthBudget, real=ctx.real(), periodRows=budget.map(r=>({...r,values:[r.values[i]]}));
         if(selected==="budget"){
           report.headers=["Tipo","Categoría","Concepto","Importe presupuestado (USD)"];
-          report.rows=budget.map(r=>[r.type==="income"?"Ingreso":"Gasto",r.category,r.concept,number(r.values[i])]);report.money=[3];report.note="Solo celdas presupuestarias almacenadas. Un guion indica ausencia de importe; no es cero.";
+          report.rows=budget.map(r=>[r.type==="income"?"Ingreso":"Gasto",r.category,r.concept,number(r.values[i])]);report.money=[3];report.note="Solo renglones con celdas presupuestarias almacenadas para el mes seleccionado. Un renglón ausente no equivale a cero.";
         }else{
           if(cutoff&&month===cutoff.slice(0,7)&&ctx.movements().some(m=>!m.voided_at&&m.counts_in_operating_balance!==false&&m.occurred_on>=month+"-01"&&m.occurred_on<cutoff))throw Error("Hay movimientos documentados previos al inicio contable en este mes. Requieren revisión antes de presentar el balance.");
           const bt=ctx.totals(periodRows);
@@ -224,7 +224,7 @@ function financeReportsMount(panel, ctx) {
           report.headers=["Concepto","Presupuesto registrado (USD)","Movimientos y cálculo operacional (USD)"];
           report.rows=[["Ingresos",hasIncome?bt.income:null,real.monthIncome(i)],["Gastos (incluye nómina real si disponible)",hasExpense?bt.expense:null,actual?.expense??null],["Balance provisional",hasIncome&&hasExpense?bt.net:null,actual?.net??null],["Movimientos de gasto sin nómina calculada",null,real.monthExpense(i)]];
           report.money=[1,2];
-          report.note="Los totales presupuestarios usan las celdas registradas y la fórmula existente. El total real de gastos y el balance requieren nómina autorizada y disponible. No es saldo bancario. No se suman facturas y cheques por separado.";
+          report.note="Los totales presupuestarios usan las celdas registradas para el mes y la fórmula existente; un renglón ausente no equivale a cero. El total real de gastos y el balance requieren nómina autorizada y disponible. No es saldo bancario. No se suman facturas y cheques por separado.";
           if(cutoff&&month===cutoff.slice(0,7))report.note+=" Inicio de movimientos contables: "+cutoff+". La nómina conserva la consulta mensual vigente; su correspondencia con el inicio contable requiere revisión."
           if(month===ctx.today().slice(0,7))report.note+=" Mes en curso: la nómina mensual puede incluir salarios de todo el mes; no es un devengo exacto al día.";
           if(missing)report.note+=" Celdas sin importe en el mes: "+missing+". Los subtotales reflejan únicamente importes registrados.";
