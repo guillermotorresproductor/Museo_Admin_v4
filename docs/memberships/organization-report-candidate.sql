@@ -1,10 +1,9 @@
 -- MEM-07 read-only reporting candidate. No ledger, receipt, membership or renewal writes.
 begin;
-create function membership_api_private.membership_report(p_org uuid,p_days integer,p_offset integer default 0)
-returns jsonb language plpgsql security definer set search_path='' as $f$
+create function membership_workflow.report_snapshot(p_org uuid,p_days integer,p_offset integer,p_include_due boolean)
+returns jsonb language plpgsql security invoker set search_path='' as $f$
 declare d date:=(clock_timestamp() at time zone 'America/Puerto_Rico')::date; answer jsonb;
 begin
- perform membership_api_private.require_actor(p_org,'memberships.manage');
  if p_days is null or p_days not between 1 and 90 or p_offset is null or p_offset not between 0 and 1000000 then raise exception 'INVALID_REPORT_RANGE';end if;
  with classified as (
  select a.id,a.plan_code,a.state,a.effective_end,m.member_number,m.status,m.expiration_date,
@@ -33,9 +32,16 @@ begin
  'counts',(select jsonb_build_object('active',count(*) filter(where category='active'),'expired',count(*) filter(where category='expired'),'pendingReview',count(*) filter(where category='pending_review'),'pendingApproval',count(*) filter(where category='pending_approval'),'decisionReview',count(*) filter(where category='decision_review'),'inactive',count(*) filter(where category='inactive'),'requiresReview',count(*) filter(where category='review'),'expiring',count(*) filter(where category='active' and effective_end<=d+p_days)) from classified),
  'byPlan',coalesce((select jsonb_agg(to_jsonb(t) order by t."planCode") from (select plan_code as "planCode",count(*) as total,count(*) filter(where category='active') as active,count(*) filter(where category='expired') as expired from classified group by plan_code)t),'[]'::jsonb),
  'dueTotal',(select count(*) from due),
- 'due',coalesce((select jsonb_agg(to_jsonb(t) order by t."expirationDate",t."applicationId") from (select id as "applicationId",member_number as "memberNumber",plan_code as "planCode",effective_end as "expirationDate",category,renewal_route as "renewalRoute" from due order by effective_end,id limit 50 offset p_offset)t),'[]'::jsonb),
+ 'due',case when p_include_due then coalesce((select jsonb_agg(to_jsonb(t) order by t."expirationDate",t."applicationId") from (select id as "applicationId",member_number as "memberNumber",plan_code as "planCode",effective_end as "expirationDate",category,renewal_route as "renewalRoute" from due order by effective_end,id limit 50 offset p_offset)t),'[]'::jsonb) else '[]'::jsonb end,
  'scope','governed_membership_applications','financialTotalsIncluded',false) into answer;
  return answer;
+end $f$;
+revoke all on function membership_workflow.report_snapshot(uuid,integer,integer,boolean) from public,anon,authenticated,service_role;
+create function membership_api_private.membership_report(p_org uuid,p_days integer,p_offset integer default 0)
+returns jsonb language plpgsql security definer set search_path='' as $f$
+begin
+ perform membership_api_private.require_actor(p_org,'memberships.manage');
+ return membership_workflow.report_snapshot(p_org,p_days,p_offset,true);
 end $f$;
 revoke all on function membership_api_private.membership_report(uuid,integer,integer) from public,anon,authenticated,service_role;
 grant execute on function membership_api_private.membership_report(uuid,integer,integer) to authenticated;

@@ -27,6 +27,7 @@ on:
       - 'tests/membership-http*'
       - 'tests/membership-bridge-readiness.test.sql'
       - 'tests/membership-finance*'
+      - 'tests/membership-ai-summary.test.sql'
       - 'js/membership-finance-reconciliation.cjs'
       - 'supabase/functions/institutional-data-bridge/index.ts'
       - '.github/workflows/membership-foundation.yml'
@@ -85,6 +86,7 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-renewal-review-candidate.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/membership-intake.test.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/membership-bridge-readiness.test.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/membership-ai-summary.test.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/membership-finance-evidence.test.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/membership-finance-attestation.test.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/membership-finance-link.test.sql

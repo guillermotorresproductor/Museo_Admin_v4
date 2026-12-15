@@ -2,6 +2,7 @@ import {CATALOG,ROLE_SENSITIVE} from "./catalog.mjs";
 import {readRecords,readRepository,readKnowledge,KNOWLEDGE_TOC} from "./gateway.mjs";
 import {readMemory,sealMemory} from "./memory.mjs";
 import {readGeofence} from "./geofence.mjs";
+import {MEMBERSHIP_TOOL,readMembershipSummary} from "./memberships.mjs";
 import {publicWebSearch,offTopic,OUT_OF_SCOPE} from "./web.mjs";
 
 export const MAX_MODEL_REQUESTS=7;
@@ -56,7 +57,7 @@ export function extractText(response){
   .filter(x=>x?.type==="output_text"&&typeof x.text==="string")
   .map(x=>x.text).join(" ").trim();
 }
-function instructions(actor, commercial){
+function instructions(actor, commercial,membershipSummaryEnabled=false){
  const visible=Object.entries(CATALOG).filter(([,s])=>!s.sensitive||
   ROLE_SENSITIVE.has(actor.role))
   .map(([table,s])=>({table,fields:s.columns}));
@@ -88,6 +89,7 @@ function instructions(actor, commercial){
   "NO atiendas consultas personales o comerciales ajenas al sistema o al museo, aun cuando pregunten por un restaurante, farmacia, hotel o tienda cercano al museo. En esos casos responde exactamente: '"+OUT_OF_SCOPE+"'. No uses herramientas para esos temas. "+
   "Nunca reproduzcas información de otro museo ni secretos. "+
   "El backend valida el usuario, su rol y su museo. "+
+  (membershipSummaryEnabled?"Para estadísticas actuales de membresías usa consultar_resumen_membresias; explica alcance de expedientes gobernados y fecha de corte, sin afirmar ingresos, disponibilidad de planes ni registros individuales. No uses conversación anterior como dato actual. El banco no contiene datos reales de socios. ":"Si no está habilitada la consulta de membresías, no afirmes cifras actuales ni disponibilidad. ")+
   "Banco de conocimiento disponible por consultar_conocimiento: "+KNOWLEDGE_TOC.join("; ")+". Fuentes operacionales accesibles sujetas a permisos: "+JSON.stringify(visible);
 }
 function safeFailure(error){
@@ -96,10 +98,11 @@ function safeFailure(error){
   "NON_NUMERIC_AGGREGATE","REPOSITORY_UNAVAILABLE","KNOWLEDGE_UNAVAILABLE",
   "WEB_SCOPE_DENIED","WEB_UNAVAILABLE"].includes(e)?e:"QUERY_FAILED";
 }
-export async function dispatchTool(call,actor,client,reader,fetcher,apiKey,webRequest){
+export async function dispatchTool(call,actor,client,reader,fetcher,apiKey,webRequest,membershipSummaryEnabled=false){
  let args;
  try{args=JSON.parse(call.arguments);}catch{return {status:"invalid_arguments"};}
  try{
+  if(call.name==="consultar_resumen_membresias")return await readMembershipSummary(args,actor,client,membershipSummaryEnabled);
   if(call.name==="consultar_registros")return await readRecords(args,actor,client,reader);
   if(call.name==="consultar_ubicacion_ponche")return await readGeofence(args,actor,client);
   if(call.name==="investigar_web_institucional")return await publicWebSearch(args,actor,apiKey,webRequest);
@@ -118,7 +121,7 @@ async function responseModel(body,key,request){
  return result;
 }
 export async function answerQuestion({question,historyToken,actor,client,reader=client,apiKey,memoryKey,
-  fetcher=fetch,modelRequest=fetch,webRequest=fetch,commercial=/** @type {{read_only: boolean, language: unknown, catalog_version: unknown, plans: unknown, commercial_disclosed: boolean, museum_plan_code: unknown, museum_status: unknown} | null} */ (null)}){
+  fetcher=fetch,modelRequest=fetch,webRequest=fetch,membershipSummaryEnabled=false,commercial=/** @type {{read_only: boolean, language: unknown, catalog_version: unknown, plans: unknown, commercial_disclosed: boolean, museum_plan_code: unknown, museum_status: unknown} | null} */ (null)}){
  if(typeof question!=="string"||question.trim().length<2||question.length>1000)throw Error("INVALID_REQUEST");
  if(!apiKey)throw Error("NOT_CONFIGURED");
  const history=await readMemory(historyToken,memoryKey,actor);
@@ -131,7 +134,7 @@ export async function answerQuestion({question,historyToken,actor,client,reader=
  const previous=history.map(t=>"Usuario: "+t.q+"\nAsistente: "+t.a).join("\n");
  const prompt=(previous?"Contexto verificado anterior:\n"+previous+"\n\n":"")+"Pregunta: "+question.trim();
  let input=[{role:"user",content:[{type:"input_text",text:prompt}]}];
- let modelResult,usedSource=false,permissionDenied=false,executed=0,webCalls=0,webVerified=false;
+ let modelResult,usedSource=false,permissionDenied=false,executed=0,webCalls=0,webVerified=false,membershipUsed=false,membershipFailed=false;
  const requiresWeb=needsPublicWeb(question);
  const sources=new Set();
  for(let turn=0;turn<MAX_MODEL_REQUESTS;turn++){
@@ -140,8 +143,8 @@ export async function answerQuestion({question,historyToken,actor,client,reader=
    model:"gpt-6.2-sol",store:false,parallel_tool_calls:false,
    include:["reasoning.encrypted_content"],
    reasoning:{effort:"medium"},max_output_tokens:2800,
-   instructions:instructions(actor,commercial),input,
-   ...(toolEnabled?{tools:AGENT_TOOLS,...(turn===0?{tool_choice:requiresWeb?{type:"function",name:"investigar_web_institucional"}:"required"}:{})}:{})
+   instructions:instructions(actor,commercial,membershipSummaryEnabled),input,
+   ...(toolEnabled?{tools:membershipSummaryEnabled?[...AGENT_TOOLS,MEMBERSHIP_TOOL]:AGENT_TOOLS,...(turn===0?{tool_choice:requiresWeb?{type:"function",name:"investigar_web_institucional"}:"required"}:{})}:{})
   },apiKey,modelRequest);
   const calls=toolEnabled?modelResult.output.filter(x=>x?.type==="function_call"):[];
   if(calls.length===0)break;
@@ -156,7 +159,8 @@ export async function answerQuestion({question,historyToken,actor,client,reader=
       output:JSON.stringify({status:"error",code:"WEB_SCOPE_DENIED"})});
     continue;
    }
-   const result=await dispatchTool(call,actor,client,reader,fetcher,apiKey,webRequest);
+   const result=await dispatchTool(call,actor,client,reader,fetcher,apiKey,webRequest,membershipSummaryEnabled);
+   if(call.name==='consultar_resumen_membresias'){membershipUsed=true;if(result.status!=='ok')membershipFailed=true;}
    if(result.status==="ok"){
     if(call.name==="investigar_web_institucional"&&Array.isArray(result.urls)&&result.urls.length){
      webVerified=true;
@@ -175,10 +179,11 @@ export async function answerQuestion({question,historyToken,actor,client,reader=
  }
  let answer=extractText(modelResult).slice(0,1200);
  if(permissionDenied)answer="No tienes autorización para consultar toda la información solicitada.";
+ else if(membershipFailed)answer="No pude verificar las estadísticas de membresías autorizadas.";
  else if(requiresWeb&&!webVerified)answer="No pude verificar información pública en las fuentes web institucionales autorizadas.";
  else if(!usedSource && answer!==OUT_OF_SCOPE)answer="No pude verificar la consulta con fuentes institucionales autorizadas.";
  if(!answer)answer="La evidencia consultada no permite responder con certeza.";
- const token=await sealMemory([...history,{q:question.trim(),a:answer}],memoryKey,actor);
+ const token=membershipUsed?null:await sealMemory([...history,{q:question.trim(),a:answer}],memoryKey,actor);
  return {answer,sources:permissionDenied?[]:[...sources],read_only:true,actions_executed:false,
   conversation_context:token?{verified_history_token:token}:null,
   evidence:{research_tools_used:executed,sources_verified:usedSource}};

@@ -4,6 +4,7 @@ on:
     paths:
       - 'supabase/functions/instituva-ai-v2/**'
       - 'tests/instituva-ai-v2-core.test.mjs'
+      - 'tests/instituva-ai-v2-memberships.test.mjs'
       - 'tests/instituva-ai-v2-scope-geofence.test.mjs'
       - 'supabase/migrations/20261203_instituva_ai_geofence_verdict_readonly.sql'
       - 'supabase/migrations/20261203_instituva_ai_geofence_distance_verdict.sql'
@@ -22,7 +23,7 @@ jobs:
         with:
           node-version: '22'
       - name: Tests de autorización, consulta y razonamiento con mocks
-        run: node --test tests/instituva-ai-v2-core.test.mjs tests/instituva-ai-v2-db-readonly.test.mjs tests/instituva-ai-v2-scope-geofence.test.mjs
+        run: node --test tests/instituva-ai-v2-core.test.mjs tests/instituva-ai-v2-db-readonly.test.mjs tests/instituva-ai-v2-scope-geofence.test.mjs tests/instituva-ai-v2-memberships.test.mjs
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
