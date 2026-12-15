@@ -21,7 +21,8 @@ begin
  insert into membership_workflow.applications(id,organization_id,member_id,request_key,catalog_version,plan_code,expected_cents,currency,state,revision,submitted_by,reviewed_by,reviewed_at,reviewed_member,executive_case_id)
  select app,org,member,'request','v1','individual',5000,'USD','pending_approval',2,clerk,reviewer,clock_timestamp()-interval '1 minute',to_jsonb(m),case_id from museum_members m where m.id=member;
  insert into membership_workflow.beneficiaries values(org,app,1,'Persona ficticia','adult',0);
- begin insert into membership_workflow.applications(organization_id,member_id,request_key,catalog_version,plan_code,expected_cents,currency,submitted_by) values(other,member,'cross-tenant','v1','individual',5000,'USD',clerk);raise exception 'CROSS_TENANT_MEMBER_ALLOWED';exception when foreign_key_violation then null;end;
+ insert into museum_members values('30000000-0000-4000-8000-000000000002',org,'PENDING-2','individual','Pendiente',d,(d+interval '1 year')::date-1,50,null,null,null);
+ begin insert into membership_workflow.applications(organization_id,member_id,request_key,catalog_version,plan_code,expected_cents,currency,submitted_by) values(other,'30000000-0000-4000-8000-000000000002','cross-tenant','v1','individual',5000,'USD',clerk);raise exception 'CROSS_TENANT_MEMBER_ALLOWED';exception when foreign_key_violation then null;end;
  begin perform membership_workflow.activate(org,reviewer,app,2);raise exception 'UNAUTHORIZED_ALLOWED';exception when others then if sqlerrm<>'FORBIDDEN' then raise;end if;end;
  begin insert into membership_workflow.beneficiaries values(other,app,1,'Otra persona','adult',0);raise exception 'CROSS_TENANT_ALLOWED'; exception when foreign_key_violation then null;end;
  begin perform membership_workflow.activate(other,executive,app,2);raise exception 'CROSS_TENANT_ALLOWED';exception when others then if sqlerrm<>'NOT_FOUND' then raise;end if;end;
