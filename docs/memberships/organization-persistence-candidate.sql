@@ -78,6 +78,40 @@ alter table membership_workflow.number_sequences enable row level security;
 revoke all on all tables in schema membership_workflow from public, anon, authenticated, service_role;
 -- No API role receives access. This invoker function is a transactional contract for a
 -- future restricted backend adapter. The actor/tenant must be derived from its trusted session.
+-- Consent withdrawal is a separate, immutable privacy event; original snapshots remain evidence.
+create table membership_workflow.consent_withdrawals(
+ request_id uuid primary key,organization_id uuid not null,application_id uuid not null,
+ actor uuid not null,channels text[] not null,reference text not null,
+ before_consent jsonb not null,after_consent jsonb not null,
+ recorded_at timestamptz not null,
+ foreign key(organization_id,application_id) references membership_workflow.applications(organization_id,id) on delete restrict,
+ check(cardinality(channels) between 1 and 3)
+);
+alter table membership_workflow.consent_withdrawals enable row level security;
+revoke all on membership_workflow.consent_withdrawals from public,anon,authenticated,service_role;
+create function membership_workflow.consent_projection(p jsonb) returns jsonb language sql immutable set search_path='' as $f$
+ select jsonb_build_object('email',p->'email_consent','sms',p->'sms_consent','analytics',p->'analytics_consent','changedAt',p->'consent_updated_at')
+$f$;
+create function membership_workflow.consent_transition_allowed(p_org uuid,p_app uuid,p_old jsonb,p_new jsonb)
+returns boolean language sql stable security invoker set search_path='' as $f$
+ select (p_old-array['email_consent','sms_consent','analytics_consent','consent_updated_at','updated_at'])=(p_new-array['email_consent','sms_consent','analytics_consent','consent_updated_at','updated_at'])
+ and exists(select 1 from membership_workflow.consent_withdrawals e where e.organization_id=p_org and e.application_id=p_app and e.actor=auth.uid()
+ and e.before_consent=membership_workflow.consent_projection(p_old) and e.after_consent=membership_workflow.consent_projection(p_new)
+ and e.before_consent is distinct from e.after_consent)
+$f$;
+-- A withdrawal cannot make a previously reviewed financial/identity snapshot invalid.
+-- Only monotonic removal of consent, supported by a recorded event newer than the snapshot.
+create function membership_workflow.member_snapshot_matches(p_org uuid,p_app uuid,p_snapshot jsonb,p_current jsonb)
+returns boolean language sql stable security invoker set search_path='' as $f$
+ select coalesce(p_snapshot=p_current or (
+ (p_snapshot-array['email_consent','sms_consent','analytics_consent','consent_updated_at','updated_at'])=(p_current-array['email_consent','sms_consent','analytics_consent','consent_updated_at','updated_at'])
+ and not exists(select 1 from unnest(array['email_consent','sms_consent','analytics_consent']) k where p_current->k='true'::jsonb and p_snapshot->k is distinct from 'true'::jsonb)
+ and exists(select 1 from membership_workflow.consent_withdrawals e where e.organization_id=p_org and e.application_id=p_app and e.after_consent=membership_workflow.consent_projection(p_current)
+ and e.recorded_at>coalesce((p_snapshot->>'consent_updated_at')::timestamptz,'-infinity'::timestamptz))
+ ),false)
+$f$;
+revoke all on function membership_workflow.consent_projection(jsonb),membership_workflow.consent_transition_allowed(uuid,uuid,jsonb,jsonb),membership_workflow.member_snapshot_matches(uuid,uuid,jsonb,jsonb) from public,anon,authenticated,service_role;
+
 create function membership_workflow.activate(p_organization uuid,p_actor uuid,p_application uuid,p_revision integer)
 returns uuid language plpgsql security invoker set search_path='' as $$
 declare
@@ -102,7 +136,7 @@ begin
  if a.state<>'pending_approval' then raise exception 'INVALID_TRANSITION'; end if;
  if p_actor in (a.submitted_by,a.reviewed_by) then raise exception 'SELF_APPROVAL'; end if;
  select * into m from public.museum_members where id=a.member_id and organization_id=p_organization for update;
- if not found or m.status<>'Pendiente' or to_jsonb(m) is distinct from a.reviewed_member then raise exception 'MEMBER_CHANGED'; end if;
+ if not found or m.status<>'Pendiente' or not membership_workflow.member_snapshot_matches(p_organization,a.id,a.reviewed_member,to_jsonb(m)) then raise exception 'MEMBER_CHANGED'; end if;
  if m.plan_code is distinct from a.plan_code or m.amount_paid*100 is distinct from a.expected_cents then raise exception 'PLAN_OR_AMOUNT_CHANGED'; end if;
  -- This first adapter only supports annual fixed-price ordinary plans. Founder, corporate
  -- and negotiated terms require their own approved policy and benefit adapter.

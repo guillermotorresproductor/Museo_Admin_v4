@@ -78,11 +78,15 @@ begin
  end if;
  if new.organization_id is distinct from old.organization_id or new.id is distinct from old.id then raise exception 'MEMBERSHIP_IDENTITY_IMMUTABLE';end if;
  select * into a from membership_workflow.applications where organization_id=old.organization_id and member_id=old.id;
+ if membership_workflow.consent_projection(to_jsonb(old)) is distinct from membership_workflow.consent_projection(to_jsonb(new)) then
+  if a.id is not null and membership_workflow.consent_transition_allowed(old.organization_id,a.id,to_jsonb(old),to_jsonb(new)) then return new;end if;
+  raise exception 'CONSENT_WORKFLOW_REQUIRED';
+ end if;
  if old.status in ('Activo','Vencido') and new.status='Activo' then
   if membership_workflow.renewal_transition_allowed(old,new) then return new;end if;
  end if;
  if old.status='Pendiente' and new.status='Activo' then
-  if a.id is null or a.state<>'approved' or a.reviewed_member is distinct from to_jsonb(old)
+  if a.id is null or a.state<>'approved' or not membership_workflow.member_snapshot_matches(old.organization_id,a.id,a.reviewed_member,to_jsonb(old))
    or new.member_number is distinct from a.assigned_member_number
    or new.executive_case_id is distinct from a.executive_case_id
    or new.updated_by is distinct from a.approved_by
@@ -157,7 +161,7 @@ begin
  select * into d from public.executive_decisions where organization_id=tenant and executive_case_id=c.id order by created_at desc,id desc limit 1;
  if not found or d.action<>'approve' or d.resulting_status<>'approved' or d.actor_user_id in (i.requested_by,v.reviewed_by,r.verified_by) or d.created_at<v.reviewed_at or d.created_at<r.verified_at or not coalesce(public.user_has_organization_permission(d.actor_user_id,tenant,'executive.case.decide'),false) or not coalesce(public.user_has_organization_permission(r.verified_by,tenant,'memberships.receipt.register'),false) then raise exception 'EXECUTIVE_APPROVAL_REQUIRED';end if;
  select * into m from public.museum_members where organization_id=tenant and id=i.member_id for update;
- if not found or to_jsonb(m) is distinct from i.member_snapshot or m.status not in ('Activo','Vencido') or m.expiration_date is distinct from a.effective_end or m.start_date is distinct from a.effective_start then raise exception 'MEMBER_CHANGED';end if;
+ if not found or not membership_workflow.member_snapshot_matches(tenant,a.id,i.member_snapshot,to_jsonb(m)) or m.status not in ('Activo','Vencido') or m.expiration_date is distinct from a.effective_end or m.start_date is distinct from a.effective_start then raise exception 'MEMBER_CHANGED';end if;
  if not exists(select 1 from public.membership_plans p where p.organization_id=tenant and p.code=i.plan_code and p.is_active and to_jsonb(p)=i.plan_snapshot) then raise exception 'PLAN_CHANGED';end if;
  expiry:=(today+interval '1 year')::date-1;
  insert into membership_workflow.renewal_completions(organization_id,intent_id,application_id,member_id,history_id,case_id,decision_id,source_project,source_museum,source_actor,attestation_id,movement_id,receipt_number,source_reference,amount_cents,previous_start,previous_expiration,new_start,new_expiration,old_member,completed_by)

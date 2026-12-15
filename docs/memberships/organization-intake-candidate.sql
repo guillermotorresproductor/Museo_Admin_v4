@@ -127,7 +127,7 @@ begin
  end if;
  if a.revision is distinct from p_revision or a.state<>'pending_review' then raise exception 'REVISION_CONFLICT';end if;
  select * into m from public.museum_members where id=a.member_id and organization_id=a.organization_id for update;
- if not found or to_jsonb(m) is distinct from a.submitted_member then raise exception 'MEMBER_CHANGED';end if;
+ if not found or not membership_workflow.member_snapshot_matches(a.organization_id,a.id,a.submitted_member,to_jsonb(m)) then raise exception 'MEMBER_CHANGED';end if;
  if exists(select 1 from public.museum_members where organization_id=a.organization_id and id<>m.id and upper(btrim(municipal_receipt_number))=upper(btrim(p_number))) then raise exception 'DUPLICATE_RECEIPT';end if;
  insert into membership_workflow.verified_receipts(organization_id,application_id,revision,receipt_number,source_reference,amount_cents,currency,verified_by)
  values(a.organization_id,a.id,a.revision+1,upper(btrim(p_number)),btrim(p_source),p_cents,a.currency,u);
@@ -157,7 +157,7 @@ begin
  end if;
  if a.revision is distinct from p_revision or a.state<>'pending_review' then raise exception 'REVISION_CONFLICT';end if;
  select * into m from public.museum_members where id=a.member_id and organization_id=a.organization_id for update;
- if not found or to_jsonb(m) is distinct from a.submitted_member or m.status<>'Pendiente' or m.executive_case_id is not null then raise exception 'MEMBER_CHANGED';end if;
+ if not found or not membership_workflow.member_snapshot_matches(a.organization_id,a.id,a.submitted_member,to_jsonb(m)) or m.status<>'Pendiente' or m.executive_case_id is not null then raise exception 'MEMBER_CHANGED';end if;
  if a.plan_code<>'cortesia-anual' and not exists(select 1 from membership_workflow.verified_receipts r where r.organization_id=a.organization_id and r.application_id=a.id and r.revision=a.revision+1 and r.amount_cents=a.expected_cents and r.receipt_number=m.municipal_receipt_number) then raise exception 'RECEIPT_NOT_VERIFIED';end if;
  if not exists(select 1 from public.membership_plans p where p.organization_id=a.organization_id and p.code=a.plan_code and p.is_active and to_jsonb(p)=a.plan_snapshot) then raise exception 'PLAN_CHANGED';end if;
  cid:=public.create_executive_case(a.organization_id,'membership','museum_member',m.id,'Solicitud de membresía',null,'normal',null);
