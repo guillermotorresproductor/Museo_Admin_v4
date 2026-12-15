@@ -111,14 +111,21 @@ end $submit$;
 -- No accounting movement created. Source reference must identify the independent official evidence.
 create function membership_api_private.record_receipt(p_app uuid,p_revision integer,p_number text,p_source text,p_cents bigint)
 returns void language plpgsql security definer set search_path='' as $receipt$
-declare a membership_workflow.applications%rowtype; m public.museum_members%rowtype; u uuid;
+declare a membership_workflow.applications%rowtype; m public.museum_members%rowtype; u uuid; existing membership_workflow.verified_receipts%rowtype;
 begin
  select * into a from membership_workflow.applications where id=p_app for update;
  if not found then raise exception 'FORBIDDEN';end if;
  u:=membership_api_private.require_actor(a.organization_id,'memberships.receipt.register');
- if a.revision is distinct from p_revision or a.state<>'pending_review' then raise exception 'REVISION_CONFLICT';end if;
+ if p_revision is null or p_revision<1 then raise exception 'REVISION_CONFLICT';end if;
  if a.plan_code='cortesia-anual' or p_cents is distinct from a.expected_cents or p_cents<=0
  or p_number is null or length(btrim(p_number)) not between 1 and 100 or p_source is null or length(btrim(p_source)) not between 1 and 200 then raise exception 'RECEIPT_NOT_VERIFIED';end if;
+ -- A response lost after commit may be retried with the original revision and evidence.
+ select * into existing from membership_workflow.verified_receipts where organization_id=a.organization_id and application_id=a.id and revision=p_revision+1;
+ if found then
+  if existing.receipt_number is distinct from upper(btrim(p_number)) or existing.source_reference is distinct from btrim(p_source) or existing.amount_cents is distinct from p_cents or existing.verified_by is distinct from u then raise exception 'RECEIPT_REPLAY_CONFLICT' using errcode='PT409';end if;
+  return;
+ end if;
+ if a.revision is distinct from p_revision or a.state<>'pending_review' then raise exception 'REVISION_CONFLICT';end if;
  select * into m from public.museum_members where id=a.member_id and organization_id=a.organization_id for update;
  if not found or to_jsonb(m) is distinct from a.submitted_member then raise exception 'MEMBER_CHANGED';end if;
  if exists(select 1 from public.museum_members where organization_id=a.organization_id and id<>m.id and upper(btrim(municipal_receipt_number))=upper(btrim(p_number))) then raise exception 'DUPLICATE_RECEIPT';end if;
@@ -142,8 +149,13 @@ begin
  u:=membership_api_private.require_actor(a.organization_id,'memberships.manage');
  perform membership_api_private.require_actor(a.organization_id,'executive.case.submit');
  perform membership_api_private.require_actor(a.organization_id,'executive.case.review');
- if a.revision is distinct from p_revision or a.state<>'pending_review' then raise exception 'REVISION_CONFLICT';end if;
  if p_reference is null or length(btrim(p_reference)) not between 3 and 200 then raise exception 'EVIDENCE_REQUIRED';end if;
+ -- Historical retry only, not another approval or another case.
+ if a.state in ('pending_approval','approved') and a.revision=case a.state when 'approved' then p_revision+2 else p_revision+1 end then
+  if a.reviewed_by is distinct from u or a.review_reference is distinct from btrim(p_reference) or not exists(select 1 from public.executive_cases c where c.organization_id=a.organization_id and c.id=a.executive_case_id and c.source_resource_type='museum_member' and c.source_resource_id=a.member_id) then raise exception 'REVIEW_REPLAY_CONFLICT' using errcode='PT409';end if;
+  return a.executive_case_id;
+ end if;
+ if a.revision is distinct from p_revision or a.state<>'pending_review' then raise exception 'REVISION_CONFLICT';end if;
  select * into m from public.museum_members where id=a.member_id and organization_id=a.organization_id for update;
  if not found or to_jsonb(m) is distinct from a.submitted_member or m.status<>'Pendiente' or m.executive_case_id is not null then raise exception 'MEMBER_CHANGED';end if;
  if a.plan_code<>'cortesia-anual' and not exists(select 1 from membership_workflow.verified_receipts r where r.organization_id=a.organization_id and r.application_id=a.id and r.revision=a.revision+1 and r.amount_cents=a.expected_cents and r.receipt_number=m.municipal_receipt_number) then raise exception 'RECEIPT_NOT_VERIFIED';end if;

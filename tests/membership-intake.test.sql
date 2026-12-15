@@ -53,9 +53,15 @@ begin
  begin perform public.membership_review_request(aid,1,'synthetic-evidence');raise exception 'MISSING_RECEIPT_ALLOWED';exception when others then if sqlerrm<>'RECEIPT_NOT_VERIFIED' then raise;end if;end;
  begin perform public.membership_record_verified_receipt(aid,1,'TEST-002','synthetic-evidence',4999);raise exception 'WRONG_AMOUNT_ALLOWED';exception when others then if sqlerrm<>'RECEIPT_NOT_VERIFIED' then raise;end if;end;
  perform public.membership_record_verified_receipt(aid,1,'TEST-002','synthetic-evidence',5000);
+ perform public.membership_record_verified_receipt(aid,1,' test-002 ','synthetic-evidence',5000);
+ begin perform public.membership_record_verified_receipt(aid,1,'TEST-003','synthetic-evidence',5000);raise exception 'CONFLICTING_RECEIPT_REPLAY';exception when sqlstate 'PT409' then null;end;
  if (public.membership_request_status(aid)->>'paidCents')::integer<>5000 or not (public.membership_request_status(aid)->>'receiptVerified')::boolean then raise exception 'RECEIPT_STATUS_WRONG';end if;
  cid:=public.membership_review_request(aid,1,'synthetic-identity-review');
+ if public.membership_review_request(aid,1,'synthetic-identity-review') is distinct from cid then raise exception 'REVIEW_REPLAY_WRONG';end if;
+ begin perform public.membership_review_request(aid,1,'changed-review');raise exception 'CONFLICTING_REVIEW_REPLAY';exception when sqlstate 'PT409' then null;end;
+ perform public.membership_record_verified_receipt(aid,1,'TEST-002','synthetic-evidence',5000);
  reset role;
+ if (select count(*) from membership_workflow.verified_receipts where application_id=aid)<>1 or (select count(*) from public.executive_cases where organization_id=org and source_resource_id=mid)<>1 then raise exception 'DUPLICATE_REPLAY';end if;
  if not exists(select 1 from executive_cases where id=cid and status='ready_for_approval') then raise exception 'CASE_NOT_READY';end if;
  -- Simulated existing executive decision; no new approval bypass is introduced.
  update executive_cases set status='approved' where id=cid;
