@@ -37,6 +37,9 @@ jobs:
           supabase init --help >/dev/null
           supabase init
           cp -a "$GITHUB_WORKSPACE/supabase/migrations/." supabase/migrations/
+          # Historical module-profile migration depends on the existing system-records DDL.
+          # Replay the repository's original documented DDL only inside the temporary local directory.
+          cp "$GITHUB_WORKSPACE/docs/supabase-system-records.sql" supabase/migrations/202609180000_local_certification_system_records.sql
           test "$(find supabase/migrations -maxdepth 1 -name '*.sql' | wc -l)" -gt 0
           supabase db start --help >/dev/null
           supabase db start
