@@ -34,7 +34,7 @@ on:
       - 'tests/membership-paired-http*'
       - 'js/membership-finance-reconciliation.cjs'
       - 'js/services/membership-finance-operator.mjs'
-      - 'supabase/functions/institutional-data-bridge/index.ts'
+      - 'supabase/functions/institutional-data-bridge/**'
       - '.github/workflows/membership-foundation.yml'
 permissions:
   contents: read
@@ -137,6 +137,10 @@ jobs:
           done
           exit 1
       - run: python3 tests/membership-paired-http.py
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - run: deno check supabase/functions/institutional-data-bridge/index.ts
       - if: always()
         run: docker rm -f membership-central-rest membership-source-rest || true
   preview-browser:

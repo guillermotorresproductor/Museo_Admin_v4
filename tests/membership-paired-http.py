@@ -1,5 +1,5 @@
 """Two separate PostgreSQL instances and PostgREST endpoints.
-Synthetic signed JWTs and trusted test harness transport, NOT the deployed Edge bridge or GoTrue.
+Synthetic signed JWTs and the same finance handler used by Edge, with mocked Auth/profile adapter. NOT the deployed Edge bridge or GoTrue.
 No external endpoint, secret or user data accepted.
 """
 import base64, hashlib, hmac, json, os, subprocess, time, urllib.request, urllib.error, uuid
@@ -59,12 +59,25 @@ assert [r["movementId"] for r in result["rows"]]==[MOVEMENT]
 denied(rpc(SOURCE,"membership_find_finance_attestation",{"p_movement":FOREIGN},source_user))
 aid=str(uuid.UUID(ok(rpc(SOURCE,"membership_attest_finance_receipt",{"p_movement":MOVEMENT,"p_number":"PAIR-HTTP-1","p_reference":"paired-http-evidence","p_date":DAY,"p_cents":5000,"p_confirm":True},source_user))))
 def proof(): return ok(rpc(SOURCE,"membership_finance_attestation_status",{"p_attestation":aid},source_user))
-def bridge(name,application=None,token=service):
-    # Only harness reads trusted source proof. No proof supplied by simulated browser.
-    payload={"p_source":STAGE,"p_museum":MUSEUM,"p_user":ACTOR,"p_proof":proof()}
-    if application: payload["p_application"]=application
-    return rpc(CENTRAL,"service_bridge_membership_finance_"+name,payload,token)
-denied(bridge("target",token=reviewer))
+def invoke_bridge(body,**opts):
+    result=json.loads(subprocess.check_output(["node","tests/membership-paired-http-bridge.mjs"],input=json.dumps({"body":body,"sourceToken":source_user,"serviceToken":service,**opts}),text=True))
+    return result
+def bridge(name,application=None,**opts):
+    payload={"attestationId":aid}
+    if application: payload["applicationId"]=application
+    r=invoke_bridge({"kind":"membership_finance_"+name,"payload":payload},**opts)
+    if 200<=r["status"]<300: assert r["cache"]=="no-store"
+    return r["status"],r["data"]
+target_body={"kind":"membership_finance_target","payload":{"attestationId":aid}}
+for opts in ({"disabled":True},{"sourceUrl":"https://kfokfjngozgcwjpzxcsu.supabase.co"},{"destinationUrl":"https://hjbwgxoboobxhrbxbuzb.supabase.co:444"},{"support":True}):
+    r=invoke_bridge(target_body,**opts)
+    assert r["status"]==403 and r["calls"]==[],r
+r=invoke_bridge({"kind":"membership_finance_target","payload":{"attestationId":aid,"proof":{"state":"attested"}}})
+assert r["status"]==400 and r["calls"]==[],r
+denied(bridge("target",sourceToken=clerk))
+denied(bridge("target",serviceToken=reviewer))
+# A normal browser bearer cannot directly invoke the privileged destination RPC.
+denied(rpc(CENTRAL,"service_bridge_membership_finance_target",{"p_source":STAGE,"p_museum":MUSEUM,"p_user":ACTOR,"p_proof":proof()},reviewer))
 target=ok(bridge("target"))
 assert target["targetId"]==a and target["actions"]==["link"]
 link=ok(bridge("link",a))
@@ -86,4 +99,4 @@ db(5433,f"update public.finance_movements set voided_at=now() where id='{MOVEMEN
 assert ok(bridge("recheck",a))["state"]=="requires_review"
 db(5433,"delete from auth.sessions where id='77000000-0000-4000-8000-000000000001'")
 denied(rpc(SOURCE,"membership_finance_attestation_status",{"p_attestation":aid},source_user))
-print("Separate source/CENTRAL HTTP: signed sessions, exact receipt, isolated tenant, link/recheck, credential, admission, no ledger writes and void detection passed.")
+print("Shared Edge finance handler over separate source/CENTRAL HTTP: signed sessions, exact receipt, isolated tenant, link/recheck, credential, admission, no ledger writes and void detection passed.")
