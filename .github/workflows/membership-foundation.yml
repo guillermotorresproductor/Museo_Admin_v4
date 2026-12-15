@@ -32,6 +32,7 @@ on:
       - 'tests/membership-workspace-pagination.test.sql'
       - 'tests/membership-paired-finance.test.sql'
       - 'js/membership-finance-reconciliation.cjs'
+      - 'js/services/membership-finance-operator.mjs'
       - 'supabase/functions/institutional-data-bridge/index.ts'
       - '.github/workflows/membership-foundation.yml'
 permissions:
@@ -113,6 +114,8 @@ jobs:
       - run: python tests/membership-preview-browser.py
       - run: python tests/membership-public-catalog-browser.py
       - run: python tests/membership-finance-operator-browser.py
+      - run: python tests/membership-finance-gate-browser.py
+      - run: node --check js/app.js && node --check js/config.js
   signed-http:
     runs-on: ubuntu-latest
     timeout-minutes: 10

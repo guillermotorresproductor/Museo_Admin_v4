@@ -5164,6 +5164,44 @@ function bindFinanceModule() {
   if (module.dataset.financeBackend === "instituva-budget-preview") return bindFinanceBudgetPreview();
   const canWrite = () => hasPermission("finance.write");
   const canExport = () => hasPermission("finance.export");
+  // MEM-10: off by default, exact staging host only. Never use URL/session flags.
+  let closeMembershipFinance = null;
+  const mountMembershipFinance = async () => {
+    closeMembershipFinance?.();
+    closeMembershipFinance = null;
+    if (museoEnvironment.name !== "staging" || museoEnvironment.membershipFinanceOperatorEnabled !== true ||
+        window.location.hostname !== "demo.instituva.com" || supabaseUrl !== "https://lonpdmxdvbxuagqxztig.supabase.co") return;
+    const actor = getSupabaseSession()?.user?.id;
+    const museum = currentProfile?.museum_id;
+    const version = financeLoadVersion;
+    const active = profile => Boolean(profile && ["active","activo"].includes(String(profile.status)) && profile.role !== "instituva_support");
+    const access = () => Boolean(actor && museum && version === financeLoadVersion &&
+      getSupabaseSession()?.user?.id === actor && currentProfile?.museum_id === museum && active(currentProfile) &&
+      !document.hidden && !module.hidden && isSensitiveModuleUnlocked("finance") &&
+      hasPermission("finance.read") && hasPermission("finance.write"));
+    if (!access()) return;
+    try {
+      const {attachFinanceOperator} = await import("./services/membership-finance-operator.mjs");
+      if (!access()) return;
+      const parent = module.querySelector("[data-finance-loaded]");
+      if (!parent || parent.hidden) return;
+      const root = document.createElement("section");
+      root.className = "card panel";
+      parent.appendChild(root);
+      closeMembershipFinance = attachFinanceOperator({root,container:module,enabled:true,host:window.location.hostname,baseUrl:supabaseUrl,access,
+        headers: async () => {
+          if (!access()) throw Error("Acceso financiero no autorizado.");
+          await refreshCurrentPermissions();
+          const profile = await fetchSupabaseProfile();
+          if (!access() || !active(profile) || profile.museum_id !== museum) throw Error("Acceso financiero no autorizado.");
+          return supabaseAuthHeaders();
+        }});
+    } catch {
+      closeMembershipFinance?.();
+      closeMembershipFinance = null;
+      // Optional candidate must never block the existing Finance module.
+    }
+  };
   // GOV-FIN-REPORTS-001: staging preview, or the production museum explicitly authorized above.
   let reportCenterEnabled = financeReportsActiveFor(null);
   let reportMovements = [];
@@ -6051,6 +6089,8 @@ function bindFinanceModule() {
       const startedAt=performance.now();
       delete module.dataset.financeCoreLoadMs;
       let verified = false;
+      closeMembershipFinance?.();
+      closeMembershipFinance = null;
       financeLoadVersion++;
       financeCoreReady = false;
       financeBudgetPromise = null;
@@ -6073,6 +6113,7 @@ function bindFinanceModule() {
         verified = true;
         loaded.hidden = false;
         renderPanel();
+        void mountMembershipFinance();
         await syncFinanceFromSupabase();
         if (!hasAccess()) throw new Error("Confirme su acceso para continuar.");
         financeCoreReady = true;

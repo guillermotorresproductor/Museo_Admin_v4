@@ -1,6 +1,6 @@
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
-source=Path("docs/memberships/finance-operator/operator.mjs").read_text().replace("export function ","function ")
+source=Path("js/services/membership-finance-operator.mjs").read_text().replace("export function ","function ")
 with sync_playwright() as p:
     browser=p.chromium.launch()
     page=browser.new_page()

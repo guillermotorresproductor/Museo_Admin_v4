@@ -37,8 +37,8 @@ begin
  page:=public.membership_search_finance_movements(d,5000);
  if jsonb_array_length(page->'rows')<>25 or page->>'nextCursor' is null then raise exception 'SEARCH_PAGE_WRONG';end if;
  second_page:=public.membership_search_finance_movements(d,5000,(page->>'nextCursor')::uuid);
- if jsonb_array_length(second_page->'rows')<>3 or second_page->>'nextCursor' is not null or (page->'rows'||second_page->'rows')::text like '%'||h::text||'%' then raise exception 'SEARCH_SCOPE_WRONG';end if;
- if (select count(distinct x->>'movementId') from jsonb_array_elements(page->'rows'||second_page->'rows') x)<>28 then raise exception 'SEARCH_DUPLICATE';end if;
+ if jsonb_array_length(second_page->'rows')<>3 or second_page->>'nextCursor' is not null or ((page->'rows')||(second_page->'rows'))::text like '%'||h::text||'%' then raise exception 'SEARCH_SCOPE_WRONG';end if;
+ if (select count(distinct x->>'movementId') from jsonb_array_elements((page->'rows')||(second_page->'rows')) x)<>28 then raise exception 'SEARCH_DUPLICATE';end if;
  if jsonb_array_length(public.membership_search_finance_movements(d,4999)->'rows')<>0 then raise exception 'SEARCH_AMOUNT_WRONG';end if;
  if has_function_privilege('anon','public.membership_search_finance_movements(date,bigint,uuid)','EXECUTE') then raise exception 'SEARCH_GRANT_WRONG';end if;
  if public.membership_find_finance_attestation(f)->>'state'<>'not_found' then raise exception 'FALSE_ATTESTATION';end if;

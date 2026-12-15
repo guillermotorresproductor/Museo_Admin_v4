@@ -13,6 +13,7 @@ const museoEnvironments = Object.freeze({
   }),
   staging: Object.freeze({
     name: "staging",
+    membershipFinanceOperatorEnabled: false, // MEM-10: explicit certification and release authorization required.
     aiAssistantUiEnabled: true,
     supabaseUrl: "https://lonpdmxdvbxuagqxztig.supabase.co",
     supabasePublishableKey: "sb_publishable_M6ByE4TQKwaQIuLfyHdHhQ_HOxWqebX",
