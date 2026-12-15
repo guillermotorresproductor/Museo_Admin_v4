@@ -31,6 +31,7 @@ on:
       - 'tests/membership-ai-source.test.sql'
       - 'tests/membership-workspace-pagination.test.sql'
       - 'tests/membership-paired-finance.test.sql'
+      - 'tests/membership-paired-http*'
       - 'js/membership-finance-reconciliation.cjs'
       - 'js/services/membership-finance-operator.mjs'
       - 'supabase/functions/institutional-data-bridge/index.ts'
@@ -53,6 +54,18 @@ jobs:
           POSTGRES_DB: membership_test
         ports:
           - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      source-postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: synthetic-ci-only
+          POSTGRES_DB: membership_test
+        ports:
+          - 5433:5432
         options: >-
           --health-cmd pg_isready
           --health-interval 5s
@@ -102,6 +115,30 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-finance-target-candidate.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/membership-paired-finance.test.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/membership-renewal-finalization.test.sql
+      - name: Prepare separate disposable source and CENTRAL HTTP endpoints
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -f tests/membership-http-fixtures.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/membership-paired-http-central.sql
+          PGPORT=5433 psql -X -v ON_ERROR_STOP=1 -f tests/membership-postgres-fixtures.sql
+          PGPORT=5433 psql -X -v ON_ERROR_STOP=1 -f tests/membership-finance-evidence.test.sql
+          PGPORT=5433 psql -X -v ON_ERROR_STOP=1 -f tests/membership-finance-attestation.test.sql
+          PGPORT=5433 psql -X -v ON_ERROR_STOP=1 -f tests/membership-paired-http-source.sql
+          docker run -d --name membership-central-rest --network host \
+            -e PGRST_DB_URI=postgres://membership_ci_authenticator:membership-ci-local-only@127.0.0.1:5432/membership_test \
+            -e PGRST_DB_SCHEMAS=public -e PGRST_DB_ANON_ROLE=anon -e PGRST_SERVER_PORT=3301 \
+            -e PGRST_JWT_SECRET=membership-central-ci-only-key-0000000000000000 postgrest/postgrest:v14.3
+          docker run -d --name membership-source-rest --network host \
+            -e PGRST_DB_URI=postgres://membership_source_authenticator:membership-ci-source-only@127.0.0.1:5433/membership_test \
+            -e PGRST_DB_SCHEMAS=public -e PGRST_DB_ANON_ROLE=anon -e PGRST_SERVER_PORT=3302 \
+            -e PGRST_JWT_SECRET=membership-source-ci-only-key-00000000000000000 postgrest/postgrest:v14.3
+          for i in $(seq 1 30); do
+            if curl --silent --fail http://127.0.0.1:3301/ >/dev/null && curl --silent --fail http://127.0.0.1:3302/ >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - run: python3 tests/membership-paired-http.py
+      - if: always()
+        run: docker rm -f membership-central-rest membership-source-rest || true
   preview-browser:
     runs-on: ubuntu-24.04
     steps:
