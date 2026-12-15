@@ -25,6 +25,8 @@ create table membership_workflow.applications (
  approved_by uuid,
  approved_at timestamptz,
  assigned_member_number text,
+ effective_start date,
+ effective_end date,
  unique(organization_id,id),
  unique(organization_id,request_key),
  unique(member_id),
@@ -32,7 +34,7 @@ create table membership_workflow.applications (
  foreign key(organization_id,member_id) references public.museum_members(organization_id,id) on delete restrict,
  foreign key(organization_id,executive_case_id) references public.executive_cases(organization_id,id) on delete restrict,
  check(state='pending_review' or (reviewed_by is not null and reviewed_at is not null and reviewed_member is not null and jsonb_typeof(reviewed_member)='object' and executive_case_id is not null)),
- check(state<>'approved' or (approved_by is not null and approved_at is not null and approved_by<>submitted_by and approved_by<>reviewed_by and assigned_member_number is not null))
+ check(state<>'approved' or (approved_by is not null and approved_at is not null and approved_by<>submitted_by and approved_by<>reviewed_by and assigned_member_number is not null and effective_start is not null and effective_end is not null and effective_end=((effective_start+interval '1 year')::date-1)))
 );
 create table membership_workflow.beneficiaries (
  organization_id uuid not null,
@@ -86,6 +88,8 @@ declare
  d public.executive_decisions%rowtype;
  n bigint;
  v_year integer;
+ v_start date;
+ v_end date;
  v_number text;
  v_today date := (clock_timestamp() at time zone 'America/Puerto_Rico')::date;
 begin
@@ -106,7 +110,7 @@ begin
   raise exception 'PLAN_NOT_ENABLED';
  end if;
  if not exists(select 1 from public.membership_plans p where p.organization_id=p_organization and p.code=a.plan_code and p.is_active and p.billing_period='annual') then raise exception 'PLAN_NOT_AVAILABLE'; end if;
- if m.start_date is distinct from v_today or m.expiration_date is distinct from ((m.start_date+interval '1 year')::date-1) then raise exception 'TERM_REVIEW_REQUIRED'; end if;
+ if m.start_date is null or m.start_date>v_today then raise exception 'TERM_REVIEW_REQUIRED'; end if;
  if a.plan_code='cortesia-anual' then
   if a.expected_cents<>0 or nullif(btrim(m.municipal_receipt_number),'') is not null then raise exception 'INVALID_COURTESY'; end if;
  else
@@ -119,17 +123,22 @@ begin
  if not found or c.status<>'approved' or not coalesce(public.executive_case_approved_for_source(p_organization,'museum_member',m.id),false) then raise exception 'EXECUTIVE_APPROVAL_REQUIRED'; end if;
  select * into d from public.executive_decisions where organization_id=p_organization and executive_case_id=c.id order by created_at desc,id desc limit 1;
  if not found or d.action<>'approve' or d.resulting_status<>'approved' or d.actor_user_id is distinct from p_actor or d.created_at<a.reviewed_at or (r.verified_at is not null and d.created_at<r.verified_at) then raise exception 'EXECUTIVE_APPROVAL_REQUIRED'; end if;
- v_year:=extract(year from m.start_date)::integer;
+ -- The approved executive decision, not the intake or retry date, starts the annual term.
+ v_start:=(d.created_at at time zone 'America/Puerto_Rico')::date;
+ if v_start is null or v_start<m.start_date or v_start>v_today then raise exception 'TERM_REVIEW_REQUIRED';end if;
+ v_end:=(v_start+interval '1 year')::date-1;
+ if v_end<v_today then raise exception 'TERM_REVIEW_REQUIRED';end if;
+ v_year:=extract(year from v_start)::integer;
  insert into membership_workflow.number_sequences(organization_id,year,last_value) values(p_organization,v_year,1)
  on conflict(organization_id,year) do update set last_value=membership_workflow.number_sequences.last_value+1 returning last_value into n;
  v_number:='MEM-'||v_year||'-'||lpad(n::text,greatest(6,length(n::text)),'0');
  -- Private approval is recorded before the canonical transition; the guard checks it.
  -- Both writes and audit are in the same transaction and roll back together.
- update membership_workflow.applications set state='approved',revision=revision+1,approved_by=p_actor,approved_at=clock_timestamp(),assigned_member_number=v_number where id=a.id and organization_id=p_organization;
- update public.museum_members set member_number=v_number,status='Activo',executive_case_id=c.id,updated_by=p_actor where id=m.id and organization_id=p_organization and status='Pendiente';
+ update membership_workflow.applications set state='approved',revision=revision+1,approved_by=p_actor,approved_at=clock_timestamp(),assigned_member_number=v_number,effective_start=v_start,effective_end=v_end where id=a.id and organization_id=p_organization;
+ update public.museum_members set member_number=v_number,status='Activo',executive_case_id=c.id,updated_by=p_actor,start_date=v_start,expiration_date=v_end where id=m.id and organization_id=p_organization and status='Pendiente';
  if not found then raise exception 'MEMBER_CHANGED'; end if;
  insert into public.membership_audit_logs(organization_id,member_id,action,result,details,performed_by)
- values(p_organization,m.id,'membership.workflow.activated','success',jsonb_build_object('application_id',a.id,'revision',a.revision,'decision_id',d.id),p_actor);
+ values(p_organization,m.id,'membership.workflow.activated','success',jsonb_build_object('application_id',a.id,'revision',a.revision,'decision_id',d.id,'effective_start',v_start,'effective_end',v_end),p_actor);
  return m.id;
 end $$;
 revoke all on function membership_workflow.activate(uuid,uuid,uuid,integer) from public, anon, authenticated, service_role;

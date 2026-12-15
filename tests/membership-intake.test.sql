@@ -11,6 +11,7 @@ declare
  s2 uuid:='73000000-0000-4000-8000-000000000002';
  s3 uuid:='73000000-0000-4000-8000-000000000003';
  aid uuid; mid uuid; cid uuid; result uuid;
+ approval_date date:=(clock_timestamp() at time zone 'America/Puerto_Rico')::date-2;
  contact jsonb:='{"contactName":"Contacto ficticio","phone":"787-555-0100","consents":{"email":true,"sms":false,"analytics":true}}';
  people jsonb:='[{"name":"Persona ficticia","kind":"adult","group":0}]';
 begin
@@ -31,6 +32,9 @@ begin
  begin perform public.membership_record_verified_receipt(aid,1,'TEST-002','synthetic-evidence',5000);raise exception 'UNAUTHORIZED_RECEIPT_ALLOWED';exception when others then if sqlerrm<>'FORBIDDEN' then raise;end if;end;
  reset role;
  select member_id into mid from membership_workflow.applications where id=aid;
+ -- Simulate an intake five days ago, before an approval two days ago.
+ update museum_members set start_date=approval_date-3,expiration_date=((approval_date-3)+interval '1 year')::date-1 where id=mid;
+ update membership_workflow.applications set submitted_member=(select to_jsonb(m) from museum_members m where id=mid) where id=aid;
  if (select amount_paid from museum_members where id=mid)<>0 then raise exception 'UNPAID_REVENUE';end if;
  if not exists(select 1 from museum_members where id=mid and phone='787-555-0100' and email_consent and not sms_consent and analytics_consent and consent_updated_at is not null) or not exists(select 1 from membership_workflow.applications where id=aid and submitted_payload->'contact'->>'contactName'='Contacto ficticio') then raise exception 'CONTACT_NOT_PERSISTED';end if;
  perform set_config('request.jwt.claims',jsonb_build_object('sub',reviewer,'session_id',s2,'role','authenticated')::text,true);
@@ -44,11 +48,14 @@ begin
  if not exists(select 1 from executive_cases where id=cid and status='ready_for_approval') then raise exception 'CASE_NOT_READY';end if;
  -- Simulated existing executive decision; no new approval bypass is introduced.
  update executive_cases set status='approved' where id=cid;
- insert into executive_decisions values(gen_random_uuid(),org,cid,'approve',executive,'approved',clock_timestamp());
+ -- Synthetic historical review and receipt timestamps precede the decision.
+ update membership_workflow.applications set reviewed_at=(approval_date-1)::timestamp at time zone 'America/Puerto_Rico' where id=aid;
+ update membership_workflow.verified_receipts set verified_at=(approval_date-1)::timestamp at time zone 'America/Puerto_Rico' where application_id=aid;
+ insert into executive_decisions values(gen_random_uuid(),org,cid,'approve',executive,'approved',(approval_date::timestamp+interval '12 hours') at time zone 'America/Puerto_Rico');
  perform set_config('request.jwt.claims',jsonb_build_object('sub',executive,'session_id',s3,'role','authenticated')::text,true);
  set local role authenticated;
  result:=public.membership_activate_approved(aid,2);
  reset role;
- if result is distinct from mid or not exists(select 1 from museum_members where id=mid and status='Activo' and amount_paid=50) or (select count(*) from membership_audit_logs where member_id=mid)<>4 then raise exception 'FLOW_FAILED';end if;
+ if result is distinct from mid or not exists(select 1 from museum_members where id=mid and status='Activo' and amount_paid=50 and start_date=approval_date and expiration_date=(approval_date+interval '1 year')::date-1) or (select count(*) from membership_audit_logs where member_id=mid)<>4 then raise exception 'FLOW_FAILED';end if;
 end $test$;
 rollback;

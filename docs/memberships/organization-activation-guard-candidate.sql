@@ -37,7 +37,9 @@ begin
    or new.member_number is distinct from a.assigned_member_number
    or new.executive_case_id is distinct from a.executive_case_id
    or new.updated_by is distinct from a.approved_by
-   or (to_jsonb(new)-array['status','member_number','executive_case_id','updated_by','updated_at']) is distinct from (to_jsonb(old)-array['status','member_number','executive_case_id','updated_by','updated_at'])
+   or new.start_date is distinct from a.effective_start
+   or new.expiration_date is distinct from a.effective_end
+   or (to_jsonb(new)-array['status','member_number','executive_case_id','updated_by','updated_at','start_date','expiration_date']) is distinct from (to_jsonb(old)-array['status','member_number','executive_case_id','updated_by','updated_at','start_date','expiration_date'])
    then raise exception 'MEMBERSHIP_WORKFLOW_REQUIRED';end if;
   return new;
  end if;

@@ -13,7 +13,9 @@ begin
  'expectedCents',a.expected_cents,'currency',a.currency,'paidCents',(m.amount_paid*100)::bigint,
  'receiptVerified',exists(select 1 from membership_workflow.verified_receipts r where r.organization_id=a.organization_id and r.application_id=a.id and r.amount_cents=a.expected_cents),
  'executiveCaseId',a.executive_case_id,
- 'memberNumber',case when a.state='approved' then m.member_number else null end);
+ 'memberNumber',case when a.state='approved' then m.member_number else null end,
+ 'startDate',case when a.state='approved' then a.effective_start else null end,
+ 'expirationDate',case when a.state='approved' then a.effective_end else null end);
 end $status$;
 revoke all on function membership_api_private.request_status(uuid) from public,anon,authenticated,service_role;
 grant execute on function membership_api_private.request_status(uuid) to authenticated;
