@@ -119,6 +119,9 @@ begin
  insert into membership_workflow.benefit_policies values(org,'colaborador-cultural','synthetic-v1',2,4,1,5,null,executive,clock_timestamp());
  insert into membership_workflow.benefit_policy_selection values(org,'colaborador-cultural','synthetic-v1');
  set local role authenticated;
+ if not exists(select 1 from jsonb_array_elements(public.membership_native_workspace(org)->'plans') p where p->>'code'='colaborador-cultural' and (p->>'familyGroups')::integer=2) then raise exception 'WORKSPACE_BENEFIT_PLAN_MISSING';end if;
+ reset role;
+ set local role authenticated;
  aid:=public.membership_submit_request(org,'benefits','v1','colaborador-cultural','Persona','Ficticia','benefits@example.invalid','[{"name":"Adulto ficticio","kind":"adult","group":1}]','{}');
  if public.membership_benefit_balance(org,aid)->>'state'<>'unavailable' then raise exception 'PENDING_BENEFITS';end if;
  reset role;
@@ -138,6 +141,7 @@ begin
  update membership_workflow.benefit_policy_selection set version='synthetic-v2' where organization_id=org and plan_code='colaborador-cultural';
  perform set_config('request.jwt.claims',jsonb_build_object('sub',reviewer,'session_id',s2,'role','authenticated')::text,true);
  set local role authenticated;
+ if (public.membership_benefit_balance(org,aid)->>'eligibleNow')::boolean is distinct from true then raise exception 'BENEFIT_ELIGIBILITY_WRONG';end if;
  if (public.membership_benefit_balance(org,aid)->'guidedTours'->>'remaining')::integer<>1 then raise exception 'POLICY_NOT_PINNED';end if;
  begin perform public.membership_redeem_benefit(org,aid,'courtesy_passes',1,gen_random_uuid(),'synthetic-pass',true);raise exception 'UNDEFINED_VALIDITY_ALLOWED';exception when others then if sqlerrm<>'BENEFIT_VALIDITY_UNDEFINED' then raise;end if;end;
  perform public.membership_redeem_benefit(org,aid,'guided_tours',1,benefit_request,'synthetic-tour',true);

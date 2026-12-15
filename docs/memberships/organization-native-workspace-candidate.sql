@@ -6,8 +6,8 @@ begin
  perform membership_api_private.require_actor(p_org,'memberships.manage');
  return jsonb_build_object(
  'organizationId',p_org,
- 'plans',coalesce((select jsonb_agg(jsonb_build_object('code',p.code,'priceCents',(p.price*100)::bigint,'siblingCents',case when p.sibling_price is null then null else (p.sibling_price*100)::bigint end) order by p.code)
- from public.membership_plans p where p.organization_id=p_org and p.is_active and p.billing_period='annual' and p.code in ('individual','familiar','pequenos-melomanos','cortesia-anual')),'[]'::jsonb),
+ 'plans',coalesce((select jsonb_agg(jsonb_build_object('code',p.code,'priceCents',(p.price*100)::bigint,'siblingCents',case when p.sibling_price is null then null else (p.sibling_price*100)::bigint end,'familyGroups',case when p.code='familiar' then 1 else coalesce(b.families,0) end) order by p.code)
+ from public.membership_plans p left join membership_workflow.benefit_policy_selection s on s.organization_id=p.organization_id and s.plan_code=p.code left join membership_workflow.benefit_policies b on b.organization_id=s.organization_id and b.plan_code=s.plan_code and b.version=s.version where p.organization_id=p_org and p.is_active and p.billing_period='annual' and (p.code in ('individual','familiar','pequenos-melomanos','cortesia-anual') or (p.code in ('amigo-musica','colaborador-cultural','socio-ejecutivo') and b.version is not null))),'[]'::jsonb),
  'applications',coalesce((select jsonb_agg(to_jsonb(q) order by q."applicationId") from (
  select a.id as "applicationId",a.revision,a.state,a.plan_code as "planCode",a.expected_cents as "expectedCents",
  (m.amount_paid*100)::bigint as "paidCents",a.currency,

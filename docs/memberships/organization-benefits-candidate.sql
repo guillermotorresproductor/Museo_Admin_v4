@@ -69,7 +69,7 @@ begin
  if not found or a.state<>'approved' then return jsonb_build_object('state','unavailable');end if;
  select coalesce(sum(quantity) filter(where benefit='guided_tours'),0),coalesce(sum(quantity) filter(where benefit='courtesy_passes'),0)
  into tours,passes from membership_workflow.benefit_redemptions where organization_id=p_org and application_id=p_app;
- return jsonb_build_object('state','configured','version',p.version,'guidedTours',jsonb_build_object('allocated',p.guided_tours,'used',tours,'remaining',p.guided_tours-tours),
+ return jsonb_build_object('state','configured','version',p.version,'eligibleNow',coalesce((clock_timestamp() at time zone 'America/Puerto_Rico')::date between a.effective_start and a.effective_end,false) and exists(select 1 from public.museum_members m where m.organization_id=p_org and m.id=a.member_id and m.status='Activo' and (clock_timestamp() at time zone 'America/Puerto_Rico')::date between m.start_date and m.expiration_date),'guidedTours',jsonb_build_object('allocated',p.guided_tours,'used',tours,'remaining',p.guided_tours-tours),
  'courtesyPasses',jsonb_build_object('allocated',p.courtesy_passes,'used',passes,'remaining',p.courtesy_passes-passes,'enabled',coalesce(p.courtesy_validity='membership_term',false)),
  'families',p.families,'guestsPerVisit',p.guests_per_visit);
 end $f$;
