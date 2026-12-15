@@ -39,5 +39,11 @@ begin
  if public.service_bridge_membership_finance_recheck(stage,museum,src,app,proof||jsonb_build_object('attestationId',gen_random_uuid()))->>'state'<>'requires_review' then raise exception 'FOREIGN_PROOF_ALLOWED';end if;
  if (select count(*) from membership_workflow.finance_links)<>1 or (select count(*) from public.membership_audit_logs where member_id=member)<>1 then raise exception 'DUPLICATE_LINK';end if;
  if (select amount_paid from public.museum_members where id=member)<>50 then raise exception 'MEMBER_CHANGED';end if;
+ insert into auth.sessions values('b9000000-0000-4000-8000-000000000001',actor,null);
+ perform set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',actor,'session_id','b9000000-0000-4000-8000-000000000001')::text,true);
+ set local role authenticated;
+ if public.membership_finance_history(org,app)->>'state'<>'linked_requires_live_check' then raise exception 'HISTORY_MISLABELED';end if;
+ begin perform public.membership_finance_history(org,gen_random_uuid());raise exception 'FOREIGN_HISTORY_ALLOWED';exception when insufficient_privilege then null;end;
+ reset role;
 end $test$;
 rollback;

@@ -105,4 +105,20 @@ begin
 end $f$;
 revoke all on function public.service_bridge_membership_finance_recheck(text,uuid,uuid,uuid,jsonb) from public,anon,authenticated,service_role;
 grant execute on function public.service_bridge_membership_finance_recheck(text,uuid,uuid,uuid,jsonb) to service_role;
+-- CENTRAL native UI reads only historical link presence; no source receipt identifiers exposed.
+create function membership_api_private.finance_history(p_org uuid,p_app uuid)
+returns jsonb language plpgsql security definer set search_path='' as $f$
+declare l membership_workflow.finance_links%rowtype;
+begin
+ perform membership_api_private.require_actor(p_org,'memberships.manage');
+ if not exists(select 1 from membership_workflow.applications where organization_id=p_org and id=p_app) then raise exception 'FORBIDDEN' using errcode='42501';end if;
+ select * into l from membership_workflow.finance_links where organization_id=p_org and application_id=p_app;
+ if not found then return jsonb_build_object('state','not_linked');end if;
+ return jsonb_build_object('state','linked_requires_live_check','linkedAt',l.linked_at);
+end $f$;
+revoke all on function membership_api_private.finance_history(uuid,uuid) from public,anon,authenticated,service_role;
+grant execute on function membership_api_private.finance_history(uuid,uuid) to authenticated;
+create function public.membership_finance_history(p_org uuid,p_app uuid) returns jsonb language sql security invoker set search_path='' as $f$ select membership_api_private.finance_history(p_org,p_app) $f$;
+revoke all on function public.membership_finance_history(uuid,uuid) from public,anon,authenticated,service_role;
+grant execute on function public.membership_finance_history(uuid,uuid) to authenticated;
 commit;
