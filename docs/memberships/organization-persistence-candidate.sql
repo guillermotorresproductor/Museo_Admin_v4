@@ -24,6 +24,7 @@ create table membership_workflow.applications (
  executive_case_id uuid,
  approved_by uuid,
  approved_at timestamptz,
+ assigned_member_number text,
  unique(organization_id,id),
  unique(organization_id,request_key),
  unique(member_id),
@@ -31,7 +32,7 @@ create table membership_workflow.applications (
  foreign key(organization_id,member_id) references public.museum_members(organization_id,id) on delete restrict,
  foreign key(organization_id,executive_case_id) references public.executive_cases(organization_id,id) on delete restrict,
  check(state='pending_review' or (reviewed_by is not null and reviewed_at is not null and reviewed_member is not null and jsonb_typeof(reviewed_member)='object' and executive_case_id is not null)),
- check(state<>'approved' or (approved_by is not null and approved_at is not null and approved_by<>submitted_by and approved_by<>reviewed_by))
+ check(state<>'approved' or (approved_by is not null and approved_at is not null and approved_by<>submitted_by and approved_by<>reviewed_by and assigned_member_number is not null))
 );
 create table membership_workflow.beneficiaries (
  organization_id uuid not null,
@@ -122,9 +123,11 @@ begin
  insert into membership_workflow.number_sequences(organization_id,year,last_value) values(p_organization,v_year,1)
  on conflict(organization_id,year) do update set last_value=membership_workflow.number_sequences.last_value+1 returning last_value into n;
  v_number:='MEM-'||v_year||'-'||lpad(n::text,greatest(6,length(n::text)),'0');
+ -- Private approval is recorded before the canonical transition; the guard checks it.
+ -- Both writes and audit are in the same transaction and roll back together.
+ update membership_workflow.applications set state='approved',revision=revision+1,approved_by=p_actor,approved_at=clock_timestamp(),assigned_member_number=v_number where id=a.id and organization_id=p_organization;
  update public.museum_members set member_number=v_number,status='Activo',executive_case_id=c.id,updated_by=p_actor where id=m.id and organization_id=p_organization and status='Pendiente';
  if not found then raise exception 'MEMBER_CHANGED'; end if;
- update membership_workflow.applications set state='approved',revision=revision+1,approved_by=p_actor,approved_at=clock_timestamp() where id=a.id and organization_id=p_organization;
  insert into public.membership_audit_logs(organization_id,member_id,action,result,details,performed_by)
  values(p_organization,m.id,'membership.workflow.activated','success',jsonb_build_object('application_id',a.id,'revision',a.revision,'decision_id',d.id),p_actor);
  return m.id;

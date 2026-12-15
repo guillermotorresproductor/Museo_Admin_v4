@@ -21,6 +21,27 @@ begin
  insert into membership_workflow.applications(id,organization_id,member_id,request_key,catalog_version,plan_code,expected_cents,currency,state,revision,submitted_by,reviewed_by,reviewed_at,reviewed_member,executive_case_id)
  select app,org,member,'request','v1','individual',5000,'USD','pending_approval',2,clerk,reviewer,clock_timestamp()-interval '1 minute',to_jsonb(m),case_id from museum_members m where m.id=member;
  insert into membership_workflow.beneficiaries values(org,app,1,'Persona ficticia','adult',0);
+ insert into membership_workflow.enforced_organizations values(org);
+ -- A revoked or mismatched session cannot resolve as the executive actor.
+ if membership_workflow.resolve_activation_session(gen_random_uuid(),executive,org) then raise exception 'MISSING_SESSION_ALLOWED';end if;
+ insert into auth.sessions values('60000000-0000-4000-8000-000000000001',executive,null);
+ if not membership_workflow.resolve_activation_session('60000000-0000-4000-8000-000000000001',executive,org) then raise exception 'VALID_SESSION_REJECTED';end if;
+ if membership_workflow.resolve_activation_session('60000000-0000-4000-8000-000000000001',clerk,org) then raise exception 'SESSION_ACTOR_MISMATCH_ALLOWED';end if;
+ update auth.sessions set not_after=now()-interval '1 second';
+ if membership_workflow.resolve_activation_session('60000000-0000-4000-8000-000000000001',executive,org) then raise exception 'EXPIRED_SESSION_ALLOWED';end if;
+ update auth.sessions set not_after=null;
+ -- Existing API grants do not bypass the trigger or expose private proof.
+ grant select,insert,update,delete on public.museum_members to authenticated,service_role;
+ set local role authenticated;
+ begin update public.museum_members set status='Activo' where id=member;raise exception 'DIRECT_ACTIVATION_ALLOWED';exception when others then if sqlerrm<>'MEMBERSHIP_WORKFLOW_REQUIRED' then raise;end if;end;
+ begin delete from public.museum_members where id=member;raise exception 'DIRECT_DELETE_ALLOWED';exception when others then if sqlerrm<>'MEMBERSHIP_DELETE_BLOCKED' then raise;end if;end;
+ reset role;
+ set local role service_role;
+ begin update public.museum_members set status='Activo' where id=member;raise exception 'SERVICE_BYPASS_ALLOWED';exception when others then if sqlerrm<>'MEMBERSHIP_WORKFLOW_REQUIRED' then raise;end if;end;
+ reset role;
+ -- Non-enrolled organization remains unchanged.
+ insert into public.museum_members values(gen_random_uuid(),other,'LEGACY-1','individual','Activo',d,d,50,null,null,null);
+
  insert into museum_members values('30000000-0000-4000-8000-000000000002',org,'PENDING-2','individual','Pendiente',d,(d+interval '1 year')::date-1,50,null,null,null);
  begin insert into membership_workflow.applications(organization_id,member_id,request_key,catalog_version,plan_code,expected_cents,currency,submitted_by) values(other,'30000000-0000-4000-8000-000000000002','cross-tenant','v1','individual',5000,'USD',clerk);raise exception 'CROSS_TENANT_MEMBER_ALLOWED';exception when foreign_key_violation then null;end;
  begin perform membership_workflow.activate(org,reviewer,app,2);raise exception 'UNAUTHORIZED_ALLOWED';exception when others then if sqlerrm<>'FORBIDDEN' then raise;end if;end;
@@ -32,9 +53,8 @@ begin
  begin perform membership_workflow.activate(org,executive,app,2);raise exception 'MISSING_DECISION_ALLOWED';exception when others then if sqlerrm<>'EXECUTIVE_APPROVAL_REQUIRED' then raise;end if;end;
  insert into executive_decisions values(gen_random_uuid(),org,case_id,'approve',executive,'approved',clock_timestamp());
  begin
-  update museum_members set amount_paid=51 where id=member;
-  perform membership_workflow.activate(org,executive,app,2);raise exception 'ALTERED_MEMBER_ALLOWED';
- exception when others then if sqlerrm<>'MEMBER_CHANGED' then raise;end if;end;
+  update museum_members set amount_paid=51 where id=member;raise exception 'ALTERED_MEMBER_ALLOWED';
+ exception when others then if sqlerrm<>'MEMBERSHIP_WORKFLOW_REQUIRED' then raise;end if;end;
  begin
   insert into membership_workflow.verified_receipts(organization_id,application_id,revision,receipt_number,source_reference,amount_cents,currency,verified_by) values(org,app,3,' test-001 ','different-source',5000,'USD',reviewer);
   raise exception 'DUPLICATE_RECEIPT_ALLOWED';

@@ -11,3 +11,7 @@ create table public.membership_audit_logs(organization_id uuid,member_id uuid,ac
 create table public.test_permissions(actor uuid,organization_id uuid,permission text,primary key(actor,organization_id,permission));
 create function public.user_has_organization_permission(uuid,uuid,text) returns boolean language sql stable as $$ select exists(select 1 from public.test_permissions where actor=$1 and organization_id=$2 and permission=$3) $$;
 create function public.executive_case_approved_for_source(uuid,text,uuid) returns boolean language sql stable as $$ select exists(select 1 from public.executive_cases where organization_id=$1 and source_resource_type=$2 and source_resource_id=$3 and status='approved') $$;
+
+create schema auth;
+create table auth.sessions(id uuid primary key,user_id uuid not null,not_after timestamptz);
+create function public.user_credential_gate_open(uuid,uuid) returns boolean language sql stable as $$ select true $$;
