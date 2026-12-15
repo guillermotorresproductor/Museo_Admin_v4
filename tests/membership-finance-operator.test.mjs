@@ -1,0 +1,31 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {createOperatorApi,createTransport,parseAmount} from "../docs/memberships/finance-operator/operator.mjs";
+const m="11111111-1111-4111-8111-111111111111",museum="22222222-2222-4222-8222-222222222222",a="33333333-3333-4333-8333-333333333333",target="44444444-4444-4444-8444-444444444444";
+const evidence={state:"eligible_for_review",movementId:m,museumId:museum,budgetLineId:a,occurredOn:"2026-12-14",amountCents:5000,receiptMatched:false};
+const proof={state:"attested",attestationId:a,movementId:m,museumId:museum,amountCents:5000,currency:"USD",receiptNumber:"R-1",receiptDate:"2026-12-14",evidenceReference:"review-1"};
+test("exact cents, recovered attestation and no browser proof",async()=>{
+ const calls=[];let saved=false,voided=false;
+ const api=createOperatorApi({rpc:async(name,args)=>{calls.push([name,args]);if(name==="membership_find_finance_attestation")return saved?{...proof,state:voided?"requires_review":"attested"}:{state:"not_found",movementId:m};if(name==="membership_finance_movement_evidence")return evidence;if(name==="membership_attest_finance_receipt"){saved=true;return a;}if(name==="membership_finance_attestation_status")return {...proof,state:voided?"requires_review":"attested"};throw Error(name);},bridge:async(kind,payload)=>{calls.push([kind,payload]);return {state:kind==="membership_finance_recheck"?"requires_review":"linked_requires_live_check",linkId:a};}});
+ assert.equal(parseAmount("50.01"),5001);assert.throws(()=>parseAmount("50.001"));assert.throws(()=>parseAmount("0"));
+ const inspected=await api.inspect(m);
+ const input={number:"R-1",reference:"review-1",receiptDate:"2026-12-14",amount:"50",confirmed:true};
+ await assert.rejects(api.attest(inspected,{...input,amount:"49.99"}),/MISMATCH/);
+ await assert.rejects(api.attest(inspected,{...input,confirmed:false}),/INVALID/);
+ const confirmed=await api.attest(inspected,input);
+ assert.equal(confirmed.attestationId,a);assert.deepEqual(await api.inspect(m),confirmed);
+ await assert.rejects(api.act("link",target,confirmed,false),/INVALID/);
+ assert.equal((await api.act("link",target,confirmed,true)).state,"linked_requires_live_check");
+ assert.deepEqual(calls.at(-1),["membership_finance_link",{applicationId:target,attestationId:a}]);
+ voided=true;
+ assert.equal((await api.act("renewal",target,confirmed,true)).state,"requires_review");
+ assert.equal((await api.act("recheck",target,confirmed,true)).state,"requires_review");
+ assert.equal(calls.filter(c=>c[0]==="membership_attest_finance_receipt").length,1);
+ assert.ok(!calls.some(c=>c[0]==="membership_renewal_finalize"));
+});
+test("transport fails closed before network outside authorized staging",async()=>{
+ let calls=0;const base={enabled:true,host:"demo.instituva.com",baseUrl:"https://lonpdmxdvbxuagqxztig.supabase.co",allowed:()=>true,headers:async()=>({Authorization:"Bearer synthetic",apikey:"test"}),request:async()=>{calls++;throw Error("NETWORK");}};
+ for(const overrides of [{enabled:false},{host:"mmdpr.org"},{baseUrl:"https://kfokfjngozgcwjpzxcsu.supabase.co"},{allowed:()=>false}])await assert.rejects(createTransport({...base,...overrides}).inspect(m),/BLOCKED/);
+ assert.equal(calls,0);
+ await assert.rejects(createTransport(base).inspect(m),/NETWORK/);assert.equal(calls,1);
+});

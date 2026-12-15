@@ -96,4 +96,21 @@ create function public.membership_finance_attestation_status(p_attestation uuid)
 returns jsonb language sql security invoker set search_path='' as $f$ select membership_finance_private.status(p_attestation) $f$;
 revoke all on function public.membership_attest_finance_receipt(uuid,text,text,date,bigint,boolean),public.membership_finance_attestation_status(uuid) from public,anon,authenticated,service_role;
 grant execute on function public.membership_attest_finance_receipt(uuid,text,text,date,bigint,boolean),public.membership_finance_attestation_status(uuid) to authenticated;
+-- Recover a committed attestation after a lost response, without resubmitting evidence.
+create function membership_finance_private.find_attestation(p_movement uuid)
+returns jsonb language plpgsql security definer set search_path='' as $f$
+declare museum uuid;aid uuid;
+begin
+ museum:=membership_finance_private.require_context();
+ if not exists(select 1 from public.finance_movements f where f.id=p_movement and f.museum_id=museum) then raise exception 'FORBIDDEN' using errcode='42501';end if;
+ select id into aid from membership_finance_private.receipt_attestations where museum_id=museum and movement_id=p_movement;
+ if not found then return jsonb_build_object('state','not_found','movementId',p_movement);end if;
+ return membership_finance_private.status(aid);
+end $f$;
+revoke all on function membership_finance_private.find_attestation(uuid) from public,anon,authenticated,service_role;
+grant execute on function membership_finance_private.find_attestation(uuid) to authenticated;
+create function public.membership_find_finance_attestation(p_movement uuid)
+returns jsonb language sql security invoker set search_path='' as $f$ select membership_finance_private.find_attestation(p_movement) $f$;
+revoke all on function public.membership_find_finance_attestation(uuid) from public,anon,authenticated,service_role;
+grant execute on function public.membership_find_finance_attestation(uuid) to authenticated;
 commit;

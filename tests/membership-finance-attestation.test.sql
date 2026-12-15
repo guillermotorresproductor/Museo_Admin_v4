@@ -29,9 +29,12 @@ begin
  begin perform public.membership_attest_finance_receipt(h,'R-1','synthetic-ref',d,5000,true);raise exception 'CROSS_TENANT_ALLOWED';exception when insufficient_privilege then null;end;
  begin perform public.membership_attest_finance_receipt(f,'R-1','synthetic-ref',d,4999,true);raise exception 'BAD_AMOUNT_ALLOWED';exception when others then if sqlerrm<>'MOVEMENT_MISMATCH' then raise;end if;end;
  begin perform public.membership_attest_finance_receipt(f,'R-1','synthetic-ref',d,5000,false);raise exception 'UNATTESTED_ALLOWED';exception when others then if sqlerrm<>'INVALID_EVIDENCE' then raise;end if;end;
+ if public.membership_find_finance_attestation(f)->>'state'<>'not_found' then raise exception 'FALSE_ATTESTATION';end if;
+ begin perform public.membership_find_finance_attestation(h);raise exception 'FOREIGN_LOOKUP_ALLOWED';exception when insufficient_privilege then null;end;
  a:=public.membership_attest_finance_receipt(f,' R-1 ','synthetic-ref',d,5000,true);
  if public.membership_attest_finance_receipt(f,'r-1','synthetic-ref',d,5000,true) is distinct from a then raise exception 'REPLAY_FAILED';end if;
  if public.membership_finance_attestation_status(a)->>'state'<>'attested' then raise exception 'BAD_STATUS';end if;
+ if public.membership_find_finance_attestation(f) is distinct from public.membership_finance_attestation_status(a) then raise exception 'RECOVERY_FAILED';end if;
  begin perform public.membership_attest_finance_receipt(g,'R-1','another-ref',d,5000,true);raise exception 'DUPLICATE_RECEIPT';exception when sqlstate 'PT409' then null;end;
  begin perform public.membership_attest_finance_receipt(f,'R-2','another-ref',d,5000,true);raise exception 'DUPLICATE_MOVEMENT';exception when sqlstate 'PT409' then null;end;
  begin perform public.membership_attest_finance_receipt(g,'R-2','synthetic-ref',d,5000,true);raise exception 'DUPLICATE_EVIDENCE';exception when sqlstate 'PT409' then null;end;
@@ -46,6 +49,7 @@ begin
  perform set_config('request.jwt.claims',jsonb_build_object('sub',u,'session_id',s,'role','authenticated')::text,true);
  set local role authenticated;
  if public.membership_finance_attestation_status(a)->>'state'<>'requires_review' then raise exception 'VOID_NOT_DETECTED';end if;
+ if public.membership_find_finance_attestation(f)->>'state'<>'requires_review' then raise exception 'VOID_LOOKUP_FAILED';end if;
  begin perform public.membership_attest_finance_receipt(g,'R-1','new-ref',d,5000,true);raise exception 'VOID_REUSE_ALLOWED';exception when sqlstate 'PT409' then null;end;
  reset role;
  delete from auth.sessions where id=s;

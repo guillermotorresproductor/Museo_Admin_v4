@@ -41,7 +41,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: node --test tests/membership-domain.test.cjs tests/membership-application.test.cjs tests/membership-activation-gateway.test.cjs tests/membership-session-resolver.test.cjs tests/membership-rpc-client.test.cjs tests/membership-intake-client.test.cjs tests/membership-intake-controller.test.cjs tests/membership-finance-reconciliation.test.cjs tests/membership-public-catalog.test.cjs
+      - run: node --test tests/membership-domain.test.cjs tests/membership-application.test.cjs tests/membership-activation-gateway.test.cjs tests/membership-session-resolver.test.cjs tests/membership-rpc-client.test.cjs tests/membership-intake-client.test.cjs tests/membership-intake-controller.test.cjs tests/membership-finance-reconciliation.test.cjs tests/membership-public-catalog.test.cjs tests/membership-finance-operator.test.mjs
   postgres-contract:
     runs-on: ubuntu-latest
     services:
@@ -111,6 +111,7 @@ jobs:
       - run: python -m playwright install --with-deps --only-shell chromium
       - run: python tests/membership-preview-browser.py
       - run: python tests/membership-public-catalog-browser.py
+      - run: python tests/membership-finance-operator-browser.py
   signed-http:
     runs-on: ubuntu-latest
     timeout-minutes: 10
