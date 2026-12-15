@@ -19,3 +19,10 @@ Estado: política aprobada por la Dirección para el candidato de Finanzas. No a
 - Las 687 entradas de auditoría de `finance_records` se conservan. La separación es lógica: archivo histórico de pruebas, reclasificaciones administrativas y pendientes de verificación. No se trasladan, modifican ni eliminan. El archivo histórico solo lo consultan los permisos de auditoría ya existentes.
 - Cualquier operación documentada anterior al 15 de septiembre de 2026 se señala para revisión. No se borra ni se descarta sola.
 - Las diferencias entre las funciones de staging y producción, incluidas `payroll_actual`, `list_attendance_history`, `resolve_employee_compensation`, `has_permission` y `current_user_museum_id`, se mantienen. Staging no certifica los importes de producción.
+
+## Registro de autorización — activación controlada MMDPR, 2026-12-14
+
+- Dirección autoriza expresamente la activación controlada únicamente para MMDPR (`a1f597f7-44a2-44b2-9214-93364c2a12ff`). No autoriza otro museo, cambios de datos, permisos, funciones de base ni migraciones.
+- Candidato validado en staging: `cbad5a56f9700c2cb097c54fd1fccfa5ab8a1a77`. Cambio de activación: únicamente añadir el identificador a la lista de producción, actualizar la versión del asset y registrar esta autorización. Se conservan las fórmulas y el aislamiento del candidato.
+- Reversión: rollback del despliegue frontend anterior `c0dfdf6473c25129fb2f7e133edc4155d78756a3` o retirar el identificador de la lista y publicar el frontend. No restaurar la base.
+- Validación posterior: confirmar despliegue, comprobar el balance de movimientos y nómina con permisos reales y exportación con el contable autorizado. Las pruebas sintéticas y de staging no certifican los importes reales ni una sesión real de exportación.
