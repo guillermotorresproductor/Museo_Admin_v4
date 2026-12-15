@@ -5,6 +5,8 @@ on:
       - 'docs/memberships/**'
       - 'js/membership-domain.cjs'
       - 'tests/membership-domain.test.cjs'
+      - 'js/membership-application.cjs'
+      - 'tests/membership-application.test.cjs'
       - '.github/workflows/membership-foundation.yml'
 permissions:
   contents: read
@@ -13,4 +15,4 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: node --test tests/membership-domain.test.cjs
+      - run: node --test tests/membership-domain.test.cjs tests/membership-application.test.cjs
