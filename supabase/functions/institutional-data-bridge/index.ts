@@ -65,6 +65,29 @@ Deno.serve(async (req) => {
     }
 
     // Staging-only, separately opted-in. The browser supplies IDs, never financial proof.
+    if (kind === "membership_renewal_finalize") {
+      const source = new URL(Deno.env.get("SUPABASE_URL") || "https://invalid.local").hostname;
+      if (source !== "lonpdmxdvbxuagqxztig.supabase.co" ||
+          new URL(instituvaUrl).hostname !== "hjbwgxoboobxhrbxbuzb.supabase.co" ||
+          Deno.env.get("MEMBERSHIP_FINANCE_LINK_ENABLED") !== "true" ||
+          Deno.env.get("MEMBERSHIP_RENEWAL_FINALIZE_ENABLED") !== "true") {
+        return json({state:"blocked",reason:"SOURCE_NOT_CERTIFIED"},403);
+      }
+      const payload = body.payload;
+      const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      if (!payload || typeof payload !== "object" || Array.isArray(payload) || Object.keys(payload).length !== 2 ||
+          typeof payload.intentId !== "string" || typeof payload.attestationId !== "string" ||
+          !uuid.test(payload.intentId) || !uuid.test(payload.attestationId)) throw new Error("INVALID_REQUEST");
+      const {profile,user,caller}=await requirePermission(req,"finance.write");
+      if (!["active","activo"].includes(String(profile.status)) || profile.role==="instituva_support" || !profile.museum_id) throw new Error("FORBIDDEN");
+      const {data:proof,error:proofError}=await caller.rpc("membership_finance_attestation_status",{p_attestation:payload.attestationId});
+      if (proofError || !proof || proof.state!=="attested" || proof.attestationId!==payload.attestationId || proof.museumId!==profile.museum_id) return json({state:"blocked",reason:"FINANCE_EVIDENCE_UNAVAILABLE"},403);
+      const central=createClient(instituvaUrl,instituvaServiceKey,{auth:{persistSession:false,autoRefreshToken:false}});
+      const {data,error}=await central.rpc("service_bridge_membership_finalize_renewal",{p_source:"lonpdmxdvbxuagqxztig",p_museum:profile.museum_id,p_user:user.id,p_intent:payload.intentId,p_proof:proof});
+      if(error || data?.state!=="renewed" || typeof data.historyId!=="string" || !uuid.test(data.historyId) || typeof data.startDate!=="string" || typeof data.expirationDate!=="string") return json({state:"blocked",reason:"RENEWAL_UNCONFIRMED"},error?.code==="PT409"?409:403);
+      return json({state:data.state,historyId:data.historyId,startDate:data.startDate,expirationDate:data.expirationDate});
+    }
+
     if (kind === "membership_finance_link" || kind === "membership_finance_recheck") {
       const source = new URL(Deno.env.get("SUPABASE_URL") || "https://invalid.local").hostname;
       if (source !== "lonpdmxdvbxuagqxztig.supabase.co" ||

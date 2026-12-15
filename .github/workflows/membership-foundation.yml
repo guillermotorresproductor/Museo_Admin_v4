@@ -86,6 +86,8 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f tests/membership-finance-evidence.test.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/membership-finance-attestation.test.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/membership-finance-link.test.sql
+          psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-renewal-finalization-candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/membership-renewal-finalization.test.sql
   preview-browser:
     runs-on: ubuntu-24.04
     steps:
