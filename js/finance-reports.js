@@ -55,7 +55,7 @@ function financeReportsMount(panel, ctx) {
   const csvButton=button("Exportar CSV (compatible con Excel)",()=>exportReport("csv"));
   const printButton=button("Imprimir / Guardar PDF",()=>exportReport("print"));
   const exportHint=make("p","","field-hint");exportHint.setAttribute("role","status");root.append(exportHint);
-  let kind="summary", seq=0, current=null, busy=false, fields={}, activeChoice;
+  let kind="summary", seq=0, current=null, busy=false, exporting=false, fields={}, activeChoice;
   const historical = k=>k==="archive"||k==="review";
   const permitted = k=>ctx.access() && (!historical(k)||Boolean(ctx.canReadHistory?.())) && (k!=="payroll" || ctx.permission("compensation.read")&&ctx.permission("attendance.history.read")) && (k!=="attendance" || ctx.permission("attendance.history.read"));
   const alive=()=>root.isConnected && ctx.access();
@@ -64,7 +64,7 @@ function financeReportsMount(panel, ctx) {
   const updateButtons=()=>{
     const allowed=ctx.permission("finance.export");
     csvButton.hidden=printButton.hidden=!allowed;
-    csvButton.disabled=printButton.disabled=busy||!exportable();
+    csvButton.disabled=printButton.disabled=busy||exporting||!exportable();
     exportHint.textContent=!allowed?"Exportación e impresión no autorizadas para este perfil.":current?"CSV y PDF incluyen todas las filas del reporte, no solo la página visible.":"Genere un reporte para habilitar la exportación.";
   };
   function invalidate(){seq++;current=null;result.replaceChildren();status.textContent="";updateButtons();}
@@ -244,26 +244,56 @@ function financeReportsMount(panel, ctx) {
     if(typeof value!=="number"&&/^[\s\u0000-\u001f]*[=+\-@]/.test(s))s="'"+s;
     return '"'+s.replace(/"/g,'""')+'"';
   }
+  // Same-document print: do not open a tab or relax the sensitive module gate.
+  function printReport(snapshot){
+    const authorized=()=>!document.hidden && exportable() && current===snapshot;
+    if(!authorized())throw Error("La sesión financiera no está disponible para imprimir.");
+    const page=make("main",undefined,"finance-report-print-sheet");
+    page.append(make("h2",ctx.museumName()),make("p","INSTITUVA · "+prTime(new Date())));
+    table(snapshot,page);
+    const body=document.body;
+    const cleanup=()=>{
+      page.remove();
+      body.classList.remove("finance-report-printing");
+      window.removeEventListener("afterprint",cleanup);
+      window.removeEventListener("beforeprint",beforePrint);
+      window.removeEventListener("pagehide",cleanup);
+      document.removeEventListener("visibilitychange",onVisibility);
+    };
+    const beforePrint=()=>{if(!authorized())cleanup();};
+    const onVisibility=()=>{if(document.hidden)cleanup();};
+    try{
+      body.append(page);
+      body.classList.add("finance-report-printing");
+      // Fail closed if the dedicated print stylesheet is not loaded.
+      if(window.getComputedStyle(page).display!=="none")throw Error("No se cargó el formato de impresión.");
+      window.addEventListener("beforeprint",beforePrint);
+      window.addEventListener("afterprint",cleanup);
+      window.addEventListener("pagehide",cleanup);
+      document.addEventListener("visibilitychange",onVisibility);
+      if(!authorized())throw Error("No se autorizó la impresión.");
+      window.print();
+    }finally{
+      // Chrome/Edge block until print preview closes. Also clean up on cancel/error.
+      cleanup();
+    }
+  }
   async function exportReport(type){
-    if(!exportable())return;
+    if(!exportable()||busy||exporting)return;
     const snapshot=current;
-    // Open synchronously to preserve the user gesture; do not populate until access is revalidated.
-    const w=type==="print"?window.open("","_blank"):null;
-    if(type==="print"&&!w){status.textContent="Permita ventanas emergentes para imprimir.";return;}
-    if(w)w.opener=null;
+    exporting=true;updateButtons();
     try{
       await ctx.revalidate();
-      if(!exportable()||current!==snapshot){if(w)w.close();return;}
+      if(!exportable()||current!==snapshot||document.hidden)return;
       if(type==="csv"){
         const rows=[[snapshot.title],[snapshot.period],[snapshot.note],...(snapshot.summary?[[snapshot.summary]]:[]),snapshot.headers,...snapshot.rows];
         const blob=new Blob(["\uFEFF"+rows.map(r=>r.map(csvValue).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"});
         const url=URL.createObjectURL(blob),a=make("a");a.href=url;a.download="instituva-reporte-"+snapshot.kind+".csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
-      }else{
-        const doc=w.document;doc.title=snapshot.title+" | INSTITUVA";
-        const style=doc.createElement("style");style.textContent="@page{size:letter landscape;margin:.5in}body{font:12px Arial;color:#111}table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid #bbb;padding:6px;text-align:left}thead{display:table-header-group}tr{break-inside:avoid}";doc.head.append(style);
-        const page=make("main");page.append(make("h2",ctx.museumName()),make("p","INSTITUVA · "+prTime(new Date())));table(snapshot,page);doc.body.replaceChildren(doc.importNode(page,true));w.focus();w.print();
+      }else if(type==="print"){
+        printReport(snapshot);
       }
-    }catch(e){if(w)w.close();if(alive()){if(!exportable())invalidate();status.textContent="No se autorizó la exportación o no pudo completarse.";}}
+    }catch(e){if(alive()){if(!exportable())invalidate();status.textContent="No se autorizó la exportación o no pudo completarse.";}}
+    finally{exporting=false;if(root.isConnected)updateButtons();}
   }
   form.addEventListener("submit",e=>{e.preventDefault();void generate();});
   configure("summary");
