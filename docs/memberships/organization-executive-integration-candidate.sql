@@ -102,4 +102,6 @@ begin
  if a.state<>'approved' or a.revision<>p_revision+1 then raise exception 'INVALID_TRANSITION';end if;
  return a.member_id;
 end $confirm$;
+-- The effects helper is internal to decide_executive_case, not a public command.
+revoke all on function public.apply_executive_case_approval_effects(public.executive_cases) from public,anon,authenticated,service_role;
 commit;
