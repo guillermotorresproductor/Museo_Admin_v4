@@ -8,6 +8,7 @@ on:
       - 'js/membership-application.cjs'
       - 'tests/membership-application.test.cjs'
       - 'tests/membership-postgres*.sql'
+      - 'tests/membership-intake*.sql'
       - 'js/membership-activation-gateway.cjs'
       - 'tests/membership-activation-gateway.test.cjs'
       - 'js/membership-session-resolver.cjs'
@@ -54,6 +55,9 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-session-candidate.sql
           psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-authenticated-rpc-candidate.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/membership-postgres.test.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/membership-intake-fixtures.sql
+          psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-intake-candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/membership-intake.test.sql
   preview-browser:
     runs-on: ubuntu-24.04
     steps:
