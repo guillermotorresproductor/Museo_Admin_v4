@@ -7466,7 +7466,7 @@ function bindMembershipsModule() {
       throw new Error("Su cuenta no tiene autorización para Membresías.");
     }
     profile = await currentMuseumContext();
-    if (!profile?.museum_id || String(profile.status || "active") !== "active") {
+    if (!profile?.museum_id || !["active", "activo"].includes(String(profile.status || "").toLowerCase())) {
       throw new Error("Su relación institucional no está activa para este museo.");
     }
     return profile;
