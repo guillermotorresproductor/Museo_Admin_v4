@@ -2,7 +2,8 @@
 begin;
 alter table membership_workflow.applications add column submitted_payload jsonb,
  add column submitted_member jsonb, add column plan_snapshot jsonb,
- add column review_reference text;
+ add column review_reference text,
+ add column special_eligibility_confirmed boolean not null default false;
 -- A closed request key is a durable fence against delayed HTTP retries.
 create table membership_workflow.closed_request_keys(
  organization_id uuid not null references public.organizations(id) on delete restrict,
@@ -41,7 +42,7 @@ declare
  contact_name text; phone_number text; organization_name_value text; consents jsonb; normalized_contact jsonb;
 begin
  u:=membership_api_private.require_actor(p_org,'memberships.manage');
- if p_code is null or p_code not in ('individual','familiar','pequenos-melomanos','cortesia-anual','amigo-musica','colaborador-cultural','socio-ejecutivo','socio-fundador','fundador-distinguido','fundador-patron','patrocinador','corporativo','benefactor') then raise exception 'PLAN_NOT_ENABLED';end if;
+ if p_code is null or p_code not in ('individual','familiar','pequenos-melomanos','comunidad-especial','cortesia-anual','amigo-musica','colaborador-cultural','socio-ejecutivo','socio-fundador','fundador-distinguido','fundador-patron','patrocinador','corporativo','benefactor') then raise exception 'PLAN_NOT_ENABLED';end if;
  if p_key is null or length(btrim(p_key)) not between 1 and 100 or p_version is null or length(btrim(p_version)) not between 1 and 100
  or p_first is null or length(btrim(p_first)) not between 1 and 160 or p_last is null or length(btrim(p_last)) not between 1 and 160
  or p_email is null or length(p_email)>254 or p_email !~ '^[^[:space:]@]+@[^[:space:]@]+[.][^[:space:]@]+$'
@@ -60,6 +61,7 @@ begin
  if (p_code='familiar' and (adults not between 1 and 2 or minors>3))
  or (p_code='pequenos-melomanos' and adults<>0)
  or (p_code='individual' and (adults<>1 or minors<>0))
+ or (p_code='comunidad-especial' and n<>1)
  or (p_code in ('patrocinador','corporativo','benefactor') and (n<>1 or adults<>1))
  or (p_code='cortesia-anual' and n<>1) then raise exception 'INVALID_BENEFICIARIES';end if;
  if jsonb_typeof(p_contact) is distinct from 'object' or (p_contact-array['contactName','phone','consents','organizationName'])<>'{}'::jsonb then raise exception 'INVALID_CONTACT';end if;
@@ -140,7 +142,7 @@ end $receipt$;
 
 -- The authorized reviewer attests to inspecting identity/eligibility/tutor evidence.
 -- Reuse the canonical executive case functions; do not synthesize a decision.
-create function membership_api_private.review(p_app uuid,p_revision integer,p_reference text)
+create function membership_api_private.review(p_app uuid,p_revision integer,p_reference text,p_eligibility_confirmed boolean default false)
 returns uuid language plpgsql security definer set search_path='' as $review$
 declare a membership_workflow.applications%rowtype; m public.museum_members%rowtype; u uuid; cid uuid;
 begin
@@ -150,6 +152,7 @@ begin
  perform membership_api_private.require_actor(a.organization_id,'executive.case.submit');
  perform membership_api_private.require_actor(a.organization_id,'executive.case.review');
  if p_reference is null or length(btrim(p_reference)) not between 3 and 200 then raise exception 'EVIDENCE_REQUIRED';end if;
+ if a.plan_code in ('pequenos-melomanos','comunidad-especial') and p_eligibility_confirmed is distinct from true then raise exception 'SPECIAL_ELIGIBILITY_REQUIRED';end if;
  -- Historical retry only, not another approval or another case.
  if a.state='pending_approval' and exists(select 1 from public.executive_cases c where c.organization_id=a.organization_id and c.id=a.executive_case_id and c.status in ('returned','rejected','cancelled')) then raise exception 'DECISION_REVIEW_REQUIRED';end if;
  if a.state in ('pending_approval','approved') and a.revision=(case a.state when 'approved' then p_revision+2 else p_revision+1 end) then
@@ -165,20 +168,20 @@ begin
  update public.museum_members set executive_case_id=cid,updated_by=u where id=m.id and organization_id=a.organization_id returning * into m;
  if public.submit_executive_case(cid) is distinct from true then raise exception 'EXECUTIVE_CASE_NOT_READY';end if;
  if public.mark_executive_case_ready(cid) is distinct from true then raise exception 'EXECUTIVE_CASE_NOT_READY';end if;
- update membership_workflow.applications set state='pending_approval',revision=revision+1,reviewed_by=u,reviewed_at=clock_timestamp(),reviewed_member=to_jsonb(m),executive_case_id=cid,review_reference=btrim(p_reference) where id=a.id;
+ update membership_workflow.applications set state='pending_approval',revision=revision+1,reviewed_by=u,reviewed_at=clock_timestamp(),reviewed_member=to_jsonb(m),executive_case_id=cid,review_reference=btrim(p_reference),special_eligibility_confirmed=(a.plan_code in ('pequenos-melomanos','comunidad-especial') and p_eligibility_confirmed is true) where id=a.id;
  insert into public.membership_audit_logs(organization_id,member_id,action,result,details,performed_by)
  values(a.organization_id,m.id,'membership.workflow.reviewed','success',jsonb_build_object('application_id',a.id,'case_id',cid),u);
  return cid;
 end $review$;
 
-revoke all on function membership_api_private.submit(uuid,text,text,text,text,text,text,jsonb,jsonb),membership_api_private.record_receipt(uuid,integer,text,text,bigint),membership_api_private.review(uuid,integer,text) from public,anon,authenticated,service_role;
-grant execute on function membership_api_private.submit(uuid,text,text,text,text,text,text,jsonb,jsonb),membership_api_private.record_receipt(uuid,integer,text,text,bigint),membership_api_private.review(uuid,integer,text) to authenticated;
+revoke all on function membership_api_private.submit(uuid,text,text,text,text,text,text,jsonb,jsonb),membership_api_private.record_receipt(uuid,integer,text,text,bigint),membership_api_private.review(uuid,integer,text,boolean) from public,anon,authenticated,service_role;
+grant execute on function membership_api_private.submit(uuid,text,text,text,text,text,text,jsonb,jsonb),membership_api_private.record_receipt(uuid,integer,text,text,bigint),membership_api_private.review(uuid,integer,text,boolean) to authenticated;
 create function public.membership_submit_request(p_org uuid,p_key text,p_version text,p_code text,p_first text,p_last text,p_email text,p_beneficiaries jsonb,p_contact jsonb default '{}'::jsonb)
 returns uuid language sql security invoker set search_path='' as $q$ select membership_api_private.submit(p_org,p_key,p_version,p_code,p_first,p_last,p_email,p_beneficiaries,p_contact) $q$;
 create function public.membership_record_verified_receipt(p_app uuid,p_revision integer,p_number text,p_source text,p_cents bigint)
 returns void language sql security invoker set search_path='' as $q$ select membership_api_private.record_receipt(p_app,p_revision,p_number,p_source,p_cents) $q$;
-create function public.membership_review_request(p_app uuid,p_revision integer,p_reference text)
-returns uuid language sql security invoker set search_path='' as $q$ select membership_api_private.review(p_app,p_revision,p_reference) $q$;
-revoke all on function public.membership_submit_request(uuid,text,text,text,text,text,text,jsonb,jsonb),public.membership_record_verified_receipt(uuid,integer,text,text,bigint),public.membership_review_request(uuid,integer,text) from public,anon,authenticated,service_role;
-grant execute on function public.membership_submit_request(uuid,text,text,text,text,text,text,jsonb,jsonb),public.membership_record_verified_receipt(uuid,integer,text,text,bigint),public.membership_review_request(uuid,integer,text) to authenticated;
+create function public.membership_review_request(p_app uuid,p_revision integer,p_reference text,p_eligibility_confirmed boolean default false)
+returns uuid language sql security invoker set search_path='' as $q$ select membership_api_private.review(p_app,p_revision,p_reference,p_eligibility_confirmed) $q$;
+revoke all on function public.membership_submit_request(uuid,text,text,text,text,text,text,jsonb,jsonb),public.membership_record_verified_receipt(uuid,integer,text,text,bigint),public.membership_review_request(uuid,integer,text,boolean) from public,anon,authenticated,service_role;
+grant execute on function public.membership_submit_request(uuid,text,text,text,text,text,text,jsonb,jsonb),public.membership_record_verified_receipt(uuid,integer,text,text,bigint),public.membership_review_request(uuid,integer,text,boolean) to authenticated;
 commit;

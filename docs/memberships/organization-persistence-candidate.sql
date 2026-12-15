@@ -164,6 +164,7 @@ begin
  if a.revision is distinct from p_revision then raise exception 'REVISION_CONFLICT'; end if;
  if a.state<>'pending_approval' then raise exception 'INVALID_TRANSITION'; end if;
  if p_actor in (a.submitted_by,a.reviewed_by) then raise exception 'SELF_APPROVAL'; end if;
+ if a.plan_code in ('pequenos-melomanos','comunidad-especial') and coalesce((to_jsonb(a)->>'special_eligibility_confirmed')::boolean,false) is not true then raise exception 'SPECIAL_ELIGIBILITY_REQUIRED';end if;
  select * into m from public.museum_members where id=a.member_id and organization_id=p_organization for update;
  if not found or m.status<>'Pendiente' or not membership_workflow.member_snapshot_matches(p_organization,a.id,a.reviewed_member,to_jsonb(m)) then raise exception 'MEMBER_CHANGED'; end if;
  if m.plan_code is distinct from a.plan_code or m.amount_paid*100 is distinct from a.expected_cents then raise exception 'PLAN_OR_AMOUNT_CHANGED'; end if;
