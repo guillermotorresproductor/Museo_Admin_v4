@@ -167,6 +167,7 @@ begin
  insert into membership_workflow.founder_policies values(org,'synthetic-open',approval_date,(clock_timestamp() at time zone 'America/Puerto_Rico')::date+1,'annual_from_approval',executive,clock_timestamp());
  update membership_workflow.founder_policy_selection set version='synthetic-open' where organization_id=org;
  set local role authenticated;
+ if not exists(select 1 from jsonb_array_elements(public.membership_native_workspace(org)->'plans') p where p->>'code'='socio-fundador' and (p->>'familyGroups')::integer=3) then raise exception 'FOUNDER_PLAN_MISSING';end if;
  aid:=public.membership_submit_request(org,'founder','v1','socio-fundador','Persona','Fundadora','founder@example.invalid','[{"name":"Persona Fundadora","kind":"adult","group":1}]','{}');
  if public.membership_founder_certificate(org,aid)->>'state'<>'unavailable' then raise exception 'PREMATURE_CERTIFICATE';end if;
  reset role;
