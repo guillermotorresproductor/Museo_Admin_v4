@@ -1,0 +1,15 @@
+/* GOV-FIN-REPORTS-001: temporary, same-document print sheet only. */
+body > .finance-report-print-sheet{display:none!important}
+@page finance-report-letter{size:letter landscape;margin:.5in}
+@media print{
+  body.finance-report-printing{display:block!important;margin:0!important;padding:0!important;min-height:0!important;background:#fff!important;color:#111!important;overflow:visible!important}
+  body.finance-report-printing > :not(.finance-report-print-sheet){display:none!important}
+  body.finance-report-printing > .finance-report-print-sheet{page:finance-report-letter;display:block!important;position:static!important;width:100%!important;max-width:none!important;min-height:0!important;margin:0!important;padding:0!important;background:#fff!important;color:#111!important;font:11pt Arial,sans-serif!important;overflow:visible!important}
+  .finance-report-print-sheet h2,.finance-report-print-sheet h3,.finance-report-print-sheet p{color:#111!important;white-space:normal!important}
+  .finance-report-print-sheet .table-wrap{display:block!important;overflow:visible!important;width:100%!important;border:0!important;box-shadow:none!important}
+  .finance-report-print-sheet table{width:100%!important;min-width:0!important;border-collapse:collapse!important;table-layout:auto!important;font-size:9pt!important}
+  .finance-report-print-sheet thead{display:table-header-group!important}
+  .finance-report-print-sheet tr{break-inside:avoid;page-break-inside:avoid}
+  .finance-report-print-sheet th,.finance-report-print-sheet td{border:1px solid #bbb!important;padding:4px 6px!important;text-align:left!important;vertical-align:top!important;background:#fff!important;color:#111!important;white-space:normal!important;overflow-wrap:anywhere!important}
+  .finance-report-print-sheet th{font-weight:700!important}
+}
