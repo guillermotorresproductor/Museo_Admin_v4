@@ -1,0 +1,16 @@
+name: Membership foundation synthetic tests
+on:
+  pull_request:
+    paths:
+      - 'docs/memberships/**'
+      - 'js/membership-domain.cjs'
+      - 'tests/membership-domain.test.cjs'
+      - '.github/workflows/membership-foundation.yml'
+permissions:
+  contents: read
+jobs:
+  catalog-domain:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: node --test tests/membership-domain.test.cjs

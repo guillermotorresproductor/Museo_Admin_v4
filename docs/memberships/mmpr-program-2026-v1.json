@@ -1,0 +1,307 @@
+{
+  "schema_version": 1,
+  "catalog_version": "mmpr-program-2026-v1",
+  "currency": "USD",
+  "source": "Programa de Membresías Museo de la Música de Puerto Rico, pp. 1–7",
+  "status": "draft",
+  "general_benefits": [
+    "Entrada gratuita e ilimitada al Museo durante un año.",
+    "Credencial oficial de socio.",
+    "Boletín digital.",
+    "Invitaciones a inauguraciones.",
+    "Acceso preferencial a conferencias, conversatorios, presentaciones musicales y actividades educativas.",
+    "Descuento en talleres, cursos y programas educativos seleccionados.",
+    "Descuento en la Tienda Oficial.",
+    "Descuento en alquiler de espacios.",
+    "Invitación a la Fiesta Anual de Socios y Amigos.",
+    "Actividades exclusivas para miembros."
+  ],
+  "institutional_rules": {
+    "inaugural_start": null,
+    "inaugural_end": null,
+    "discounts": {
+      "store": null,
+      "education": null,
+      "rentals": null
+    },
+    "courtesy_pass_validity": null,
+    "founder_renewal": null,
+    "corporate_renewal": null,
+    "public_payment_method": null
+  },
+  "corporate_benefits": [
+    "Reconocimiento en el Informe Anual.",
+    "Publicaciones oficiales.",
+    "Invitación a actividades especiales para patrocinadores.",
+    "Pases de cortesía.",
+    "Participación en la actividad anual de reconocimiento a auspiciadores.",
+    "Beneficios familiares para representantes designados."
+  ],
+  "plans": [
+    {
+      "code": "pequenos-melomanos",
+      "name": "Pequeños Melómanos",
+      "price_cents": 2000,
+      "billing_period": "annual",
+      "rules": {
+        "max_age": 12,
+        "sibling_cents": 1500
+      },
+      "benefits": [
+        "Invitaciones a actividades especiales para niños.",
+        "Talleres musicales interactivos.",
+        "Experiencias educativas para jóvenes.",
+        "Certificado anual como Amigo del Museo."
+      ],
+      "source": "official_program"
+    },
+    {
+      "code": "comunidad-especial",
+      "name": "Estudiantes, Maestros, Personas con Diversidad Funcional y Seniors (60+)",
+      "price_cents": 2500,
+      "billing_period": "annual",
+      "rules": {
+        "individuals": 1,
+        "valid_id_required": true,
+        "senior_min_age": 60
+      },
+      "benefits": [
+        "Entrada gratuita e ilimitada durante un año para un individuo.",
+        "Requiere identificación válida."
+      ],
+      "source": "official_program"
+    },
+    {
+      "code": "individual",
+      "name": "Membresía Individual",
+      "price_cents": 5000,
+      "billing_period": "annual",
+      "rules": {
+        "adults": 1
+      },
+      "benefits": [
+        "Entrada gratuita e ilimitada durante un año para un adulto."
+      ],
+      "source": "official_program"
+    },
+    {
+      "code": "familiar",
+      "name": "Membresía Familiar",
+      "price_cents": 10000,
+      "billing_period": "annual",
+      "rules": {
+        "adults": 2,
+        "minors": 3
+      },
+      "benefits": [
+        "Entrada gratuita e ilimitada para dos adultos y hasta tres menores de edad.",
+        "Actividades familiares especiales.",
+        "Programas educativos para toda la familia."
+      ],
+      "source": "official_program"
+    },
+    {
+      "code": "amigo-musica",
+      "name": "Amigo de la Música",
+      "price_cents": 25000,
+      "billing_period": "annual",
+      "rules": {
+        "families": 1,
+        "guests_per_visit": 4,
+        "guided_tours": 1
+      },
+      "benefits": [
+        "Entrada para una familia y hasta cuatro invitados por visita.",
+        "Publicación anual o catálogo digital.",
+        "Recorrido guiado exclusivo una vez al año.",
+        "Encuentros con artistas, músicos, historiadores e investigadores invitados."
+      ],
+      "source": "official_program"
+    },
+    {
+      "code": "colaborador-cultural",
+      "name": "Colaborador Cultural",
+      "price_cents": 50000,
+      "billing_period": "annual",
+      "rules": {
+        "families": 2,
+        "guests_per_visit": 4,
+        "courtesy_passes": 5,
+        "guided_tours": 1
+      },
+      "benefits": [
+        "Entrada para dos familias y hasta cuatro invitados por visita.",
+        "Cinco pases de cortesía.",
+        "Publicación anual.",
+        "Recorrido guiado privado anual.",
+        "Actividades especiales de apoyo institucional."
+      ],
+      "source": "official_program"
+    },
+    {
+      "code": "socio-ejecutivo",
+      "name": "Socio Ejecutivo",
+      "price_cents": 100000,
+      "billing_period": "annual",
+      "rules": {
+        "families": 3,
+        "courtesy_passes": 10,
+        "guided_tours": 1
+      },
+      "benefits": [
+        "Entrada para tres familias durante un año.",
+        "Diez pases de cortesía.",
+        "Publicaciones especiales y material educativo exclusivo.",
+        "Reconocimiento en el Informe Anual.",
+        "Recorrido privado anual con personal directivo.",
+        "Actividades VIP y eventos protocolares."
+      ],
+      "source": "official_program"
+    },
+    {
+      "code": "socio-fundador",
+      "name": "Socio Fundador",
+      "price_cents": 100000,
+      "billing_period": "one_time",
+      "rules": {
+        "inherits": "socio-ejecutivo",
+        "inaugural_only": true,
+        "permanent_recognition": true
+      },
+      "benefits": [
+        "Todos los beneficios de la Membresía Ejecutiva.",
+        "Reconocimiento permanente como Socio Fundador.",
+        "Muro de Fundadores.",
+        "Certificado oficial numerado.",
+        "Insignia exclusiva.",
+        "Ceremonia inaugural.",
+        "Acceso preferencial durante el primer año de operaciones.",
+        "Fotografía oficial.",
+        "Reconocimiento permanente en archivo histórico.",
+        "Reunión anual con Dirección."
+      ],
+      "source": "official_program"
+    },
+    {
+      "code": "fundador-distinguido",
+      "name": "Fundador Distinguido",
+      "price_cents": 250000,
+      "billing_period": "one_time",
+      "rules": {
+        "inherits": "socio-fundador",
+        "inaugural_only": true,
+        "permanent_recognition": true,
+        "inaugural_guests": 2
+      },
+      "benefits": [
+        "Todos los beneficios del Socio Fundador.",
+        "Reconocimiento destacado en el Muro de Fundadores.",
+        "Invitación para dos personas a todas las actividades inaugurales.",
+        "Reconocimiento en publicaciones oficiales de apertura."
+      ],
+      "source": "official_program"
+    },
+    {
+      "code": "fundador-patron",
+      "name": "Fundador Patrón",
+      "price_cents": 500000,
+      "billing_period": "one_time",
+      "rules": {
+        "inherits": "fundador-distinguido",
+        "inaugural_only": true,
+        "permanent_recognition": true
+      },
+      "benefits": [
+        "Todos los beneficios del Fundador Distinguido.",
+        "Reconocimiento preferencial en el Muro de Fundadores.",
+        "Invitación VIP a eventos especiales y protocolares.",
+        "Oportunidad de auspiciar un programa educativo o actividad cultural.",
+        "Reconocimiento especial en el Informe Anual."
+      ],
+      "source": "official_program"
+    },
+    {
+      "code": "patrocinador",
+      "name": "Patrocinador",
+      "price_cents": 250000,
+      "billing_period": "annual",
+      "rules": {
+        "corporate": true,
+        "courtesy_passes": 25,
+        "family_memberships": 3
+      },
+      "benefits": [
+        "25 pases de cortesía.",
+        "3 Membresías Familiares."
+      ],
+      "source": "official_program"
+    },
+    {
+      "code": "corporativo",
+      "name": "Corporativo",
+      "price_cents": 500000,
+      "billing_period": "annual",
+      "rules": {
+        "corporate": true,
+        "courtesy_passes": 50,
+        "family_memberships": 6
+      },
+      "benefits": [
+        "50 pases de cortesía.",
+        "6 Membresías Familiares."
+      ],
+      "source": "official_program"
+    },
+    {
+      "code": "benefactor",
+      "name": "Benefactor",
+      "price_cents": 1000000,
+      "billing_period": "annual",
+      "rules": {
+        "corporate": true,
+        "courtesy_passes": 100,
+        "family_memberships": 10
+      },
+      "benefits": [
+        "100 pases de cortesía.",
+        "10 Membresías Familiares.",
+        "Reconocimiento especial en comunicados de prensa de la aportación."
+      ],
+      "source": "official_program"
+    },
+    {
+      "code": "mecenas-musical",
+      "name": "Círculo de Mecenas Musicales",
+      "price_cents": 2500000,
+      "billing_period": "annual_from",
+      "rules": {
+        "custom_agreement_required": true,
+        "permanent_recognition": true
+      },
+      "benefits": [
+        "Reconocimiento permanente dentro del Museo.",
+        "Acceso VIP.",
+        "Encuentros privados con artistas, músicos e invitados especiales.",
+        "Oportunidades de auspicio de exhibiciones, galerías, programas educativos e investigación.",
+        "Reconocimiento destacado en publicaciones y actividades oficiales."
+      ],
+      "source": "official_program"
+    },
+    {
+      "code": "cortesia-anual",
+      "name": "Membresía de Cortesía",
+      "price_cents": 0,
+      "billing_period": "annual",
+      "rules": {
+        "internal_only": true,
+        "individuals": 1,
+        "approval_required": true
+      },
+      "benefits": [
+        "Entrada gratuita e ilimitada por un año para un individuo.",
+        "Emisión sujeta a autorización administrativa."
+      ],
+      "source": "existing_internal_policy"
+    }
+  ]
+}
