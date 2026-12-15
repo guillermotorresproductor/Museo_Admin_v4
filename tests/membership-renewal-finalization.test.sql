@@ -49,6 +49,10 @@ begin
  if not exists(select 1 from public.museum_members m where id=member and member_number='MEM-OLD-001' and municipal_receipt_number='ORIGINAL-RECEIPT' and amount_paid=50 and start_date=today and expiration_date=(today+interval '1 year')::date-1) then raise exception 'MEMBER_RENEWAL_WRONG';end if;
  begin update public.membership_renewals set amount_paid=99 where member_id=member;raise exception 'DIRECT_HISTORY_EDIT';exception when others then if sqlerrm<>'RENEWAL_HISTORY_IMMUTABLE' then raise;end if;end;
  begin update public.museum_members set expiration_date=expiration_date+1 where id=member;raise exception 'DIRECT_TERM_EDIT';exception when others then if sqlerrm<>'MEMBERSHIP_WORKFLOW_REQUIRED' then raise;end if;end;
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',reviewer,'session_id',ss,'role','authenticated')::text,true);
+ set local role authenticated;
+ if public.membership_renewal_review_state(org,intent)->>'state'<>'completed' or public.membership_renewal_review_state(org,intent)->>'historyId' is distinct from result->>'historyId' then raise exception 'COMPLETED_STATE_WRONG';end if;
+ reset role;
  if has_function_privilege('authenticated','public.service_bridge_membership_finalize_renewal(text,uuid,uuid,uuid,jsonb)','EXECUTE') then raise exception 'EXCESS_GRANT';end if;
 end $test$;
 rollback;

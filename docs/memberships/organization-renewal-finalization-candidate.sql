@@ -175,4 +175,50 @@ begin
 end $f$;
 revoke all on function public.service_bridge_membership_finalize_renewal(text,uuid,uuid,uuid,jsonb) from public,anon,authenticated,service_role;
 grant execute on function public.service_bridge_membership_finalize_renewal(text,uuid,uuid,uuid,jsonb) to service_role;
+create or replace function membership_api_private.renewal_review_state(p_org uuid,p_intent uuid) returns jsonb language plpgsql security definer set search_path='' as $f$
+declare i membership_workflow.renewal_intents%rowtype;v membership_workflow.renewal_reviews%rowtype;case_status text;decision record;completion_id uuid;
+begin
+ perform membership_api_private.require_actor(p_org,'memberships.manage');
+ select * into i from membership_workflow.renewal_intents where organization_id=p_org and id=p_intent;
+ if not found then raise exception 'FORBIDDEN';end if;
+ select history_id into completion_id from membership_workflow.renewal_completions where organization_id=p_org and intent_id=i.id;
+ if found then return jsonb_build_object('state','completed','historyId',completion_id);end if;
+ select * into v from membership_workflow.renewal_reviews where organization_id=p_org and intent_id=i.id;
+ if not found then return jsonb_build_object('state',case when exists(select 1 from membership_workflow.renewal_receipts where organization_id=p_org and intent_id=i.id) then 'receipt_verified' else 'awaiting_receipt' end);end if;
+ select c.status into case_status from public.executive_cases c where c.organization_id=p_org and c.id=v.case_id and c.source_resource_type='membership_renewal_intent' and c.source_resource_id=i.id;
+ if not found then return jsonb_build_object('state','requires_review');end if;
+ if case_status='approved' then
+ select d.* into decision from public.executive_decisions d where organization_id=p_org and executive_case_id=v.case_id order by created_at desc,id desc limit 1;
+ if not found or decision.action<>'approve' or decision.resulting_status<>'approved' or (decision.actor_user_id is null or decision.actor_user_id in (i.requested_by,v.reviewed_by) or not coalesce(public.user_has_organization_permission(decision.actor_user_id,p_org,'executive.case.decide'),false) or exists(select 1 from membership_workflow.renewal_receipts r where r.organization_id=p_org and r.intent_id=i.id and (r.verified_by=decision.actor_user_id or decision.created_at<r.verified_at))) or decision.created_at<v.reviewed_at then return jsonb_build_object('state','requires_review','caseId',v.case_id);end if;
+ return jsonb_build_object('state','approved_awaiting_finance','caseId',v.case_id);
+ end if;
+ return jsonb_build_object('state',case when case_status in ('returned','rejected','cancelled','completed') then 'requires_review' else 'awaiting_decision' end,'caseId',v.case_id);
+end $f$;
+
+create or replace function membership_workflow.renewal_quote(p_org uuid,p_app uuid)
+returns jsonb language plpgsql security invoker set search_path='' as $f$
+declare a membership_workflow.applications%rowtype;m public.museum_members%rowtype;p public.membership_plans%rowtype;
+ policy membership_workflow.renewal_policies%rowtype;i membership_workflow.renewal_intents%rowtype;
+ today date:=(clock_timestamp() at time zone 'America/Puerto_Rico')::date;
+begin
+ select * into a from membership_workflow.applications where organization_id=p_org and id=p_app;
+ if not found then raise exception 'FORBIDDEN';end if;
+ select * into m from public.museum_members where organization_id=p_org and id=a.member_id;
+ if not found then raise exception 'FORBIDDEN';end if;
+ select * into i from membership_workflow.renewal_intents where organization_id=p_org and application_id=p_app and previous_expiration_date=a.effective_end;
+ if found then return jsonb_build_object('state','requested','requestId',i.id,'previousExpirationDate',i.previous_expiration_date,'expectedCents',i.expected_cents,'policyVersion',i.policy_version);end if;
+ if a.state<>'approved' or a.plan_code not in ('individual','familiar') or m.plan_code is distinct from a.plan_code
+ or m.status not in ('Activo','Vencido') or a.effective_start is null or a.effective_end is null
+ or m.start_date is distinct from a.effective_start or m.expiration_date is distinct from a.effective_end then
+ return jsonb_build_object('state','blocked','reason','TERM_REVIEW_REQUIRED');end if;
+ select b.* into policy from membership_workflow.renewal_policy_selection s join membership_workflow.renewal_policies b using(organization_id,plan_code,version)
+ where s.organization_id=p_org and s.plan_code=a.plan_code for share of s,b;
+ if not found or policy.activation_rule is distinct from 'after_expiration_from_confirmation' or policy.approved_at>clock_timestamp() or not coalesce(public.user_has_organization_permission(policy.approved_by,p_org,'executive.case.decide'),false) then
+ return jsonb_build_object('state','blocked','reason','RENEWAL_POLICY_NOT_APPROVED');end if;
+ if a.effective_end>today+policy.lead_days then return jsonb_build_object('state','blocked','reason','OUTSIDE_REVIEW_WINDOW');end if;
+ select * into p from public.membership_plans where organization_id=p_org and code=a.plan_code and is_active and billing_period='annual' for share;
+ if not found or p.price is null or p.price<=0 or p.price*100<>trunc(p.price*100) or p.price*100>9007199254740991 then return jsonb_build_object('state','blocked','reason','PLAN_NOT_AVAILABLE');end if;
+ return jsonb_build_object('state','eligible_for_review','previousExpirationDate',a.effective_end,'expectedCents',(p.price*100)::bigint,'policyVersion',policy.version);
+end $f$;
+
 commit;
