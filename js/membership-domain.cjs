@@ -36,7 +36,7 @@ function remaining(allocated,used) {
 function canOffer(catalog,code,{channel="internal",date}={}) {
  const rules=entitlementRules(catalog,code);
  if(channel!=="internal"&&channel!=="public")throw Error("INVALID_CHANNEL");
- if(rules.internal_only&&channel==="public")return false;
+ if(channel==="public"&&(catalog.status!=="published"||rules.internal_only))return false;
  if(rules.inaugural_only){
   const {inaugural_start:start,inaugural_end:end}=catalog.institutional_rules;
   if(!start||!end||!date||start>end)return false;

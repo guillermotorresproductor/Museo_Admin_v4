@@ -31,6 +31,10 @@ test("founder sales blocked until approved window; courtesy never public",()=>{
  assert.equal(canOffer(fixture,"socio-fundador",{date:"2099-01-15"}),true);
  assert.equal(canOffer(fixture,"socio-fundador",{date:"2099-02-01"}),false);
  assert.equal(canOffer(catalog,"cortesia-anual",{channel:"public"}),false);
+ assert.equal(canOffer(catalog,"individual",{channel:"public"}),false);
+ const published={...catalog,status:"published"};
+ assert.equal(canOffer(published,"individual",{channel:"public"}),true);
+ assert.equal(canOffer(published,"cortesia-anual",{channel:"public"}),false);
 });
 test("corporate pass and family allocations match official catalog; overdraw rejected",()=>{
  for(const [code,p,f] of [["patrocinador",25,3],["corporativo",50,6],["benefactor",100,10]]){
