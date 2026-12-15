@@ -13,12 +13,12 @@ function createActivationGateway({resolveVerifiedSession,db}){
   let ctx;
   try{ctx=await resolveVerifiedSession(authorization.slice(7));}catch{return result(503,{error:"IDENTITY_UNAVAILABLE"});}
   if(!ctx?.verified)return result(401,{error:"AUTH_REQUIRED"});
-  if(ctx.active!==true||!validId(ctx.actorId)||!validId(ctx.organizationId))return result(403,{error:"FORBIDDEN"});
+  if(ctx.active!==true||!validId(ctx.actorId)||!validId(ctx.organizationId)||!validId(ctx.sessionId))return result(403,{error:"FORBIDDEN"});
   if(!body||typeof body!=="object"||Array.isArray(body)||Object.keys(body).sort().join(",")!=="applicationId,revision"||!validId(body.applicationId)||!Number.isSafeInteger(body.revision)||body.revision<1||body.revision>2147483647)return result(400,{error:"INVALID_REQUEST"});
   try{
    // Single statement, no independent REST writes; the SQL function performs
    // live permission check and all activation changes atomically.
-   const response=await db.query("select membership_workflow.activate($1::uuid,$2::uuid,$3::uuid,$4::integer) as member_id",[ctx.organizationId,ctx.actorId,body.applicationId,body.revision]);
+   const response=await db.query("select membership_workflow.activate_verified($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::integer) as member_id",[ctx.sessionId,ctx.actorId,ctx.organizationId,body.applicationId,body.revision]);
    const id=response?.rows?.[0]?.member_id;
    if(!validId(id))return result(503,{error:"ACTIVATION_UNCONFIRMED"});
    return result(200,{memberId:id});

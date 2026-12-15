@@ -30,6 +30,7 @@ begin
  update auth.sessions set not_after=now()-interval '1 second';
  if membership_workflow.resolve_activation_session('60000000-0000-4000-8000-000000000001',executive,org) then raise exception 'EXPIRED_SESSION_ALLOWED';end if;
  update auth.sessions set not_after=null;
+ begin perform membership_workflow.activate_verified(gen_random_uuid(),executive,org,app,2);raise exception 'REVOKED_SESSION_ALLOWED';exception when others then if sqlerrm<>'FORBIDDEN' then raise;end if;end;
  -- Existing API grants do not bypass the trigger or expose private proof.
  grant select,insert,update,delete on public.museum_members to authenticated,service_role;
  set local role authenticated;
@@ -64,7 +65,7 @@ begin
  begin perform membership_workflow.activate(org,executive,app,2);raise exception 'AUDIT_FAILURE_ALLOWED';exception when check_violation then null;end;
  if (select status from museum_members where id=member)<>'Pendiente' or (select state from membership_workflow.applications where id=app)<>'pending_approval' or exists(select 1 from membership_workflow.number_sequences) then raise exception 'ROLLBACK_FAILED';end if;
  alter table membership_audit_logs drop constraint test_audit_fail;
- perform membership_workflow.activate(org,executive,app,2);
+ perform membership_workflow.activate_verified('60000000-0000-4000-8000-000000000001',executive,org,app,2);
  if not exists(select 1 from museum_members where id=member and status='Activo' and member_number like 'MEM-%') or not exists(select 1 from membership_workflow.applications where id=app and state='approved' and revision=3) or (select count(*) from membership_audit_logs)<>1 then raise exception 'ACTIVATION_FAILED';end if;
  begin perform membership_workflow.activate(org,executive,app,2);raise exception 'REPLAY_ALLOWED';exception when others then if sqlerrm<>'REVISION_CONFLICT' then raise;end if;end;
 end $$;
