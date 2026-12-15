@@ -41,7 +41,7 @@ declare
  contact_name text; phone_number text; consents jsonb; normalized_contact jsonb;
 begin
  u:=membership_api_private.require_actor(p_org,'memberships.manage');
- if p_code is null or p_code not in ('individual','familiar','pequenos-melomanos','cortesia-anual','amigo-musica','colaborador-cultural','socio-ejecutivo') then raise exception 'PLAN_NOT_ENABLED';end if;
+ if p_code is null or p_code not in ('individual','familiar','pequenos-melomanos','cortesia-anual','amigo-musica','colaborador-cultural','socio-ejecutivo','socio-fundador','fundador-distinguido','fundador-patron') then raise exception 'PLAN_NOT_ENABLED';end if;
  if p_key is null or length(btrim(p_key)) not between 1 and 100 or p_version is null or length(btrim(p_version)) not between 1 and 100
  or p_first is null or length(btrim(p_first)) not between 1 and 160 or p_last is null or length(btrim(p_last)) not between 1 and 160
  or p_email is null or length(p_email)>254 or p_email !~ '^[^[:space:]@]+@[^[:space:]@]+[.][^[:space:]@]+$'
@@ -53,8 +53,8 @@ begin
   or (b-array['name','kind','group'])<>'{}'::jsonb or jsonb_typeof(b->'name') is distinct from 'string'
   or length(btrim(b->>'name')) not between 1 and 160 or coalesce(b->>'kind','') not in ('adult','minor')
   or jsonb_typeof(b->'group') is distinct from 'number'
-  or (p_code in ('amigo-musica','colaborador-cultural','socio-ejecutivo') and (b->>'group') !~ '^[1-9][0-9]?$')
-  or (p_code not in ('amigo-musica','colaborador-cultural','socio-ejecutivo') and b->>'group' is distinct from (case when p_code='familiar' then '1' else '0' end)) then raise exception 'INVALID_BENEFICIARIES';end if;
+  or (p_code in ('amigo-musica','colaborador-cultural','socio-ejecutivo','socio-fundador','fundador-distinguido','fundador-patron') and (b->>'group') !~ '^[1-9][0-9]?$')
+  or (p_code not in ('amigo-musica','colaborador-cultural','socio-ejecutivo','socio-fundador','fundador-distinguido','fundador-patron') and b->>'group' is distinct from (case when p_code='familiar' then '1' else '0' end)) then raise exception 'INVALID_BENEFICIARIES';end if;
   if b->>'kind'='adult' then adults:=adults+1;else minors:=minors+1;end if;
  end loop;
  if (p_code='familiar' and (adults not between 1 and 2 or minors>3))
@@ -81,7 +81,7 @@ begin
   if a.submitted_by is distinct from u or a.submitted_payload is distinct from payload then raise exception 'REQUEST_KEY_CONFLICT';end if;
   return a.id;
  end if;
- select * into p from public.membership_plans where organization_id=p_org and code=p_code and is_active and billing_period='annual' for share;
+ select * into p from public.membership_plans where organization_id=p_org and code=p_code and is_active and billing_period=case when p_code in ('socio-fundador','fundador-distinguido','fundador-patron') then 'one_time' else 'annual' end for share;
  if not found then raise exception 'PLAN_NOT_AVAILABLE';end if;
  if p.price is null or p.price<0 or (p_code='pequenos-melomanos' and (p.sibling_price is null or p.sibling_price<0)) then raise exception 'INVALID_PRICE';end if;
  cents:=(p.price*100)::bigint;

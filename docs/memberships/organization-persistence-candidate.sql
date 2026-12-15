@@ -106,10 +106,10 @@ begin
  if m.plan_code is distinct from a.plan_code or m.amount_paid*100 is distinct from a.expected_cents then raise exception 'PLAN_OR_AMOUNT_CHANGED'; end if;
  -- This first adapter only supports annual fixed-price ordinary plans. Founder, corporate
  -- and negotiated terms require their own approved policy and benefit adapter.
- if a.plan_code not in ('pequenos-melomanos','comunidad-especial','individual','familiar','amigo-musica','colaborador-cultural','socio-ejecutivo','cortesia-anual') then
+ if a.plan_code not in ('pequenos-melomanos','comunidad-especial','individual','familiar','amigo-musica','colaborador-cultural','socio-ejecutivo','cortesia-anual','socio-fundador','fundador-distinguido','fundador-patron') then
   raise exception 'PLAN_NOT_ENABLED';
  end if;
- if not exists(select 1 from public.membership_plans p where p.organization_id=p_organization and p.code=a.plan_code and p.is_active and p.billing_period='annual') then raise exception 'PLAN_NOT_AVAILABLE'; end if;
+ if not exists(select 1 from public.membership_plans p where p.organization_id=p_organization and p.code=a.plan_code and p.is_active and p.billing_period=case when a.plan_code in ('socio-fundador','fundador-distinguido','fundador-patron') then 'one_time' else 'annual' end) then raise exception 'PLAN_NOT_AVAILABLE'; end if;
  if m.start_date is null or m.start_date>v_today then raise exception 'TERM_REVIEW_REQUIRED'; end if;
  if a.plan_code='cortesia-anual' then
   if a.expected_cents<>0 or nullif(btrim(m.municipal_receipt_number),'') is not null then raise exception 'INVALID_COURTESY'; end if;
@@ -128,6 +128,7 @@ begin
  if v_start is null or v_start<m.start_date or v_start>v_today then raise exception 'TERM_REVIEW_REQUIRED';end if;
  v_end:=(v_start+interval '1 year')::date-1;
  if v_end<v_today then raise exception 'TERM_REVIEW_REQUIRED';end if;
+ if a.plan_code in ('socio-fundador','fundador-distinguido','fundador-patron') then perform membership_workflow.assert_founder_term(p_organization,a.id,v_start,v_end);end if;
  v_year:=extract(year from v_start)::integer;
  insert into membership_workflow.number_sequences(organization_id,year,last_value) values(p_organization,v_year,1)
  on conflict(organization_id,year) do update set last_value=membership_workflow.number_sequences.last_value+1 returning last_value into n;

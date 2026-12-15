@@ -2,7 +2,7 @@
 begin;
 create table membership_workflow.benefit_policies(
  organization_id uuid not null references public.organizations(id) on delete restrict,
- plan_code text not null check(plan_code in ('amigo-musica','colaborador-cultural','socio-ejecutivo')),
+ plan_code text not null check(plan_code in ('amigo-musica','colaborador-cultural','socio-ejecutivo','socio-fundador','fundador-distinguido','fundador-patron')),
  version text not null check(length(btrim(version)) between 1 and 100),
  families integer not null check(families between 1 and 100),
  guests_per_visit integer not null check(guests_per_visit between 0 and 100),
@@ -44,7 +44,7 @@ revoke all on function membership_workflow.immutable_benefit_record() from publi
 create function membership_workflow.bind_benefit_policy() returns trigger language plpgsql security definer set search_path='' as $f$
 declare p membership_workflow.benefit_policies%rowtype;
 begin
- if new.plan_code not in ('amigo-musica','colaborador-cultural','socio-ejecutivo') then return new;end if;
+ if new.plan_code not in ('amigo-musica','colaborador-cultural','socio-ejecutivo','socio-fundador','fundador-distinguido','fundador-patron') then return new;end if;
  select b.* into p from membership_workflow.benefit_policy_selection s join membership_workflow.benefit_policies b using(organization_id,plan_code,version)
  where s.organization_id=new.organization_id and s.plan_code=new.plan_code for share of s,b;
  if not found then raise exception 'BENEFIT_POLICY_NOT_APPROVED';end if;
