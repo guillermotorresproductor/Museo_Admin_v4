@@ -37,6 +37,33 @@ Deno.serve(async (req) => {
       return json({ error: "Puente Instituva no configurado en el servidor." }, 503);
     }
 
+    // Read-only certification probe. Never use the historical email-based membership
+    // resolver for the new workflow, and never enable this route in Museo production.
+    if (kind === "membership_workflow_readiness") {
+      const source = new URL(Deno.env.get("SUPABASE_URL") || "https://invalid.local").hostname;
+      if (source !== "lonpdmxdvbxuagqxztig.supabase.co") {
+        return json({ state: "blocked", reason: "SOURCE_NOT_CERTIFIED", writeEnabled: false }, 403);
+      }
+      const { profile, user } = await requirePermission(req, "memberships.manage");
+      if (!["active", "activo"].includes(String(profile.status)) || profile.role === "instituva_support" || !profile.museum_id) {
+        return json({ state: "blocked", reason: "IDENTITY_LINK_REQUIRED", writeEnabled: false }, 403);
+      }
+      const central = createClient(instituvaUrl, instituvaServiceKey, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+      const { data, error } = await central.rpc("service_bridge_membership_readiness", {
+        p_museo_project_ref: "lonpdmxdvbxuagqxztig",
+        p_museum_id: profile.museum_id,
+        p_museo_user_id: user.id,
+      });
+      if (error || !data || !["blocked", "eligible_for_certification"].includes(data.state) || data.writeEnabled !== false) {
+        return json({ state: "blocked", reason: "CENTRAL_UNAVAILABLE", writeEnabled: false }, 503);
+      }
+      const reasons = ["SOURCE_NOT_CERTIFIED", "IDENTITY_LINK_REQUIRED", "CENTRAL_PERMISSION_REQUIRED", "WORKFLOW_NOT_ENROLLED", "CENTRAL_SESSION_REQUIRED"];
+      if (!reasons.includes(data.reason)) return json({ state: "blocked", reason: "CENTRAL_UNAVAILABLE", writeEnabled: false }, 503);
+      return json({ state: data.state, reason: data.reason, writeEnabled: false });
+    }
+
     const financeAction = FINANCE_RPC[kind];
     if (financeAction) {
       const { profile, user } = await requirePermission(req, financeAction.permission);

@@ -21,6 +21,8 @@ on:
       - 'tests/membership-rpc-client.test.cjs'
       - 'tests/membership-preview-browser.py'
       - 'tests/membership-http*'
+      - 'tests/membership-bridge-readiness.test.sql'
+      - 'supabase/functions/institutional-data-bridge/index.ts'
       - '.github/workflows/membership-foundation.yml'
 permissions:
   contents: read
@@ -64,6 +66,7 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-intake-candidate.sql
           psql -X -v ON_ERROR_STOP=1 -f docs/memberships/organization-status-candidate.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/membership-intake.test.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/membership-bridge-readiness.test.sql
   preview-browser:
     runs-on: ubuntu-24.04
     steps:
