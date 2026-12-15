@@ -120,7 +120,8 @@ begin
  if not exists(select 1 from public.membership_plans p where p.organization_id=a.organization_id and p.code=a.plan_code and p.is_active and to_jsonb(p)=a.plan_snapshot) then raise exception 'PLAN_CHANGED';end if;
  cid:=public.create_executive_case(a.organization_id,'membership','museum_member',m.id,'Solicitud de membresía',null,'normal',null);
  update public.museum_members set executive_case_id=cid,updated_by=u where id=m.id and organization_id=a.organization_id returning * into m;
- if not public.submit_executive_case(cid) or not public.mark_executive_case_ready(cid) then raise exception 'EXECUTIVE_CASE_NOT_READY';end if;
+ if public.submit_executive_case(cid) is distinct from true then raise exception 'EXECUTIVE_CASE_NOT_READY';end if;
+ if public.mark_executive_case_ready(cid) is distinct from true then raise exception 'EXECUTIVE_CASE_NOT_READY';end if;
  update membership_workflow.applications set state='pending_approval',revision=revision+1,reviewed_by=u,reviewed_at=clock_timestamp(),reviewed_member=to_jsonb(m),executive_case_id=cid,review_reference=btrim(p_reference) where id=a.id;
  insert into public.membership_audit_logs(organization_id,member_id,action,result,details,performed_by)
  values(a.organization_id,m.id,'membership.workflow.reviewed','success',jsonb_build_object('application_id',a.id,'case_id',cid),u);

@@ -9,6 +9,8 @@ on:
       - 'tests/membership-application.test.cjs'
       - 'tests/membership-postgres*.sql'
       - 'tests/membership-intake*.sql'
+      - 'js/membership-intake-client.cjs'
+      - 'tests/membership-intake-client.test.cjs'
       - 'js/membership-activation-gateway.cjs'
       - 'tests/membership-activation-gateway.test.cjs'
       - 'js/membership-session-resolver.cjs'
@@ -24,7 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: node --test tests/membership-domain.test.cjs tests/membership-application.test.cjs tests/membership-activation-gateway.test.cjs tests/membership-session-resolver.test.cjs tests/membership-rpc-client.test.cjs
+      - run: node --test tests/membership-domain.test.cjs tests/membership-application.test.cjs tests/membership-activation-gateway.test.cjs tests/membership-session-resolver.test.cjs tests/membership-rpc-client.test.cjs tests/membership-intake-client.test.cjs
   postgres-contract:
     runs-on: ubuntu-latest
     services:
