@@ -1,0 +1,55 @@
+name: Contract version laboratory
+on:
+  push:
+    branches: ['reconcile/commercial-catalog-candidate']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  historical-rights:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17.6
+        env:
+          POSTGRES_PASSWORD: synthetic-ci-only
+          POSTGRES_DB: account_incremental_synthetic
+        options: >-
+          --health-cmd "pg_isready -U postgres -d account_incremental_synthetic"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Rehearse original migrations, version binding and rollback
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/test-catalog-version-lab.mjs | docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d account_incremental_synthetic
+      - name: Rehearse recovered announcement engine and hardening
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat scripts/lab/announcements-fixture.sql scripts/lab/announcements-staging-observed.sql scripts/lab/announcements-candidate.sql scripts/lab/announcements.test.sql | docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d account_incremental_synthetic
+      - name: Rehearse persistent ticket settlement and original finance posting
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat scripts/lab/ticket-finance-fixture.sql scripts/lab/finance-post-observed.sql scripts/lab/ticket-finance-candidate.sql scripts/lab/ticket-finance.test.sql | docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d account_incremental_synthetic
+      - name: Verify generated shared commercial guard
+        run: node scripts/build-commercial-context-guard.mjs --check
+      - name: Existing account regressions
+        run: node --test supabase/tests/account-instituva-phase.test.mjs tests/account-language.test.mjs tests/subscription-account.test.mjs tests/ticket-settlement-lab.test.mjs tests/commercial-context-guard.test.mjs
+      - run: git diff --exit-code

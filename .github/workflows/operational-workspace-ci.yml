@@ -1,0 +1,89 @@
+name: Operational workspace acceptance
+on:
+  push:
+    branches: ['reconcile/operational-interfaces']
+    paths: ['scripts/lab/**','.github/workflows/operational-workspace-ci.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: operational-workspace-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  workspace:
+    name: ${{ matrix.module }} — signed JWT, browser and concurrent RPC
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [announcements, tickets]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17.6
+        env:
+          POSTGRES_PASSWORD: synthetic-ci-only
+          POSTGRES_DB: account_incremental_synthetic
+        options: >-
+          --health-cmd "pg_isready -U postgres -d account_incremental_synthetic"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Bootstrap only required synthetic dependencies
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+          MODULE: ${{ matrix.module }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/test-account-incremental.mjs --http-after-rollback | docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d account_incremental_synthetic
+          if [ "$MODULE" = announcements ]; then
+            cat scripts/lab/announcements-fixture.sql scripts/lab/announcements-staging-observed.sql scripts/lab/announcements-candidate.sql scripts/lab/announcements-workspace.sql
+          else
+            cat scripts/lab/ticket-finance-fixture.sql scripts/lab/finance-post-observed.sql scripts/lab/ticket-finance-candidate.sql scripts/lab/ticket-workspace.sql
+          fi | docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d account_incremental_synthetic
+      - name: Actual signed JWT and parallel UI acceptance
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+          MODULE: ${{ matrix.module }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          export ACCOUNT_TEST_JWT_SECRET="$(openssl rand -hex 32)"
+          echo "::add-mask::$ACCOUNT_TEST_JWT_SECRET"
+          pg_ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$PG_CONTAINER")"
+          network="$(docker inspect -f '{{range $name, $value := .NetworkSettings.Networks}}{{$name}}{{end}}' "$PG_CONTAINER")"
+          test -n "$pg_ip" && test -n "$network"
+          if [ "$MODULE" = announcements ]; then schema=module_lab; else schema=ticket_lab; fi
+          trap 'docker rm -f operational-http-test >/dev/null 2>&1 || true' EXIT
+          docker run -d --rm --name operational-http-test --network "$network" -p 127.0.0.1:33000:3000 \
+            -e "PGRST_DB_URI=postgres://account_test_authenticator:synthetic-http-only@$pg_ip:5432/account_incremental_synthetic" \
+            -e "PGRST_DB_SCHEMAS=$schema" -e PGRST_DB_ANON_ROLE=anon -e PGRST_DB_POOL=10 \
+            -e "PGRST_JWT_SECRET=$ACCOUNT_TEST_JWT_SECRET" postgrest/postgrest:v12.2.12
+          for attempt in $(seq 1 30); do
+            if curl -s -o /dev/null http://127.0.0.1:33000/; then break; fi
+            sleep 1
+          done
+          node scripts/lab/operational-ui.integration.mjs "$MODULE"
+      - name: Check exactly-once durable result from database
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+          MODULE: ${{ matrix.module }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$MODULE" = announcements ]; then
+            sql="SELECT (SELECT count(*) FROM public.institutional_announcements)=2 AND (SELECT count(*) FROM module_lab.announcement_requests)=2 AND (SELECT count(*) FROM public.employee_notifications)=4 AND (SELECT count(*) FROM public.audit_logs WHERE table_name='institutional_announcements' AND action='PUBLISH')=2 AND (SELECT count(*) FROM public.audit_logs WHERE table_name='institutional_announcements' AND action='READ')=1 AND (SELECT count(*) FROM public.audit_logs WHERE table_name='institutional_announcements' AND action='ARCHIVE')=1;"
+          else
+            sql="SELECT (SELECT count(*) FROM ticket_lab.receipts)=1 AND (SELECT count(*) FROM public.finance_movements)=2 AND (SELECT sum(amount) FROM public.finance_movements)=15.00 AND (SELECT count(*) FROM public.audit_logs WHERE action='finance_movement_post')=2;"
+          fi
+          result="$(docker exec "$PG_CONTAINER" psql -X -At -v ON_ERROR_STOP=1 -U postgres -d account_incremental_synthetic -c "$sql")"
+          test "$result" = t
+          echo "PASS: exactly-once durable result; no duplicate notifications, audit or finance movements"

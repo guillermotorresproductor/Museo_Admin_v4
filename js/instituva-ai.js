@@ -324,7 +324,7 @@ function bindInstituvaAi() {
   // original user and effective access grants, then recheck the live database
   // before sending or displaying a response, on focus and periodically.
   // This check never queries employee or financial records.
-  const useV2 = (typeof isSupportAccountDisplay === "function" && isSupportAccountDisplay()) || ["mmdpr.org","www.mmdpr.org","feat-instituva-ai-agent-v2-r.instituva-app.pages.dev"].includes(window.location.hostname);
+  const useV2 = true; // One read-only AI; server authorizes the institution. Never fall back to the privileged legacy endpoint.
   const mountedUserId=typeof getSupabaseSession==="function"
     ? String(getSupabaseSession()?.user?.id||"") : "";
   const mountedGrants=typeof currentPermissions!=="undefined"

@@ -1,0 +1,49 @@
+{
+  "candidate": "2026-12-12.candidate.1",
+  "operational": "2026-12-11.1",
+  "sourceBlob": "0cc9a1777169dcda1c7c3cd6feec8e1daf598b75",
+  "operationalBlob": "303de7f8f9ce9715240abfcd4a264c62ebbe7670",
+  "changes": [
+    {
+      "plan": "esencial",
+      "added": [
+        "digital_clock",
+        "instituva_ai"
+      ],
+      "removed": [
+        "memberships",
+        "notifications"
+      ],
+      "priceUnchanged": true,
+      "capacityUnchanged": true
+    },
+    {
+      "plan": "profesional",
+      "added": [
+        "digital_clock",
+        "instituva_ai",
+        "ticket_reconciliation"
+      ],
+      "removed": [],
+      "priceUnchanged": true,
+      "capacityUnchanged": true
+    },
+    {
+      "plan": "empresarial",
+      "added": [
+        "digital_clock",
+        "instituva_ai",
+        "ticket_reconciliation"
+      ],
+      "removed": [],
+      "priceUnchanged": true,
+      "capacityUnchanged": true
+    }
+  ],
+  "requiredEvidence": {
+    "digital_clock": "Verify existing attendance authorization and employee-space integration; commercial alias, not an independent authorization grant.",
+    "instituva_ai": "Verify the same assistant capabilities across plans; existing role/museum authorization prevails.",
+    "ticket_reconciliation": "New commercial offering; provider-neutral reconciliation is not yet operationally certified."
+  },
+  "promotionEnabled": false
+}

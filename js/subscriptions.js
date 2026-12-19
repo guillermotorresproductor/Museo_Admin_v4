@@ -46,7 +46,7 @@ function accountStatusLabel(language, status) {
   return key ? accountText(language, key) : accountText(language, 'stateUnavailable');
 }
 function accountModulesMatch(serverModules, expectedModules) {
-  if (!Array.isArray(serverModules)) return true;
+  if (!Array.isArray(serverModules)) return false;
   return serverModules.length === expectedModules.length && expectedModules.every(code => serverModules.includes(code));
 }
 let accountSnapshot = null;
@@ -144,7 +144,9 @@ function renderSubscription(state) {
     if (controls) { controls.hidden = true; controls.open = false; }
     return;
   }
+  if (!state || typeof state !== 'object') { accountSnapshot = null; host.textContent = accountText(language, 'reconcile'); const controls = document.querySelector('#subscription-technical'); if (controls) { controls.hidden = true; controls.open = false; } return; }
   accountSnapshot = state;
+  const catalogValid = typeof instituvaCommercialContext !== 'undefined' && instituvaCommercialContext.accountMatches(state);
   const catalog = Array.isArray(state.catalog) ? state.catalog.filter(p => Object.hasOwn(accountPlanDescriptions, p.code)) : [];
   const title = document.querySelector('#subscription-title');
   const route = location.hash.slice(1);
@@ -152,7 +154,7 @@ function renderSubscription(state) {
   const billing = route === 'facturacion';
   const tech = document.querySelector('#subscription-technical');
   if (tech) {
-    tech.hidden = typeof hasPermission !== 'function' || !hasPermission('system.configure') || !!selected || billing;
+    tech.hidden = !catalogValid || typeof hasPermission !== 'function' || !hasPermission('system.configure') || !!selected || billing;
     if (selected || billing) tech.open = false;
   }
   host.replaceChildren();
@@ -167,6 +169,11 @@ function renderSubscription(state) {
     summary.append(accountField(accountText(language, 'contractedPlan'), (Object.hasOwn(accountPlanDescriptions, state.plan_code) ? accountPlanDescriptions[state.plan_code].labels[language].name : accountText(language, 'unassigned'))), accountField(accountText(language, 'subscription'), accountStatusLabel(language, state.status)));
     host.append(summary, accountElement('h3', accountText(language, 'invoiceHistory')));
     accountInvoiceRows(host, language, state.invoices);
+    return;
+  }
+  if (!catalogValid) {
+    host.append(accountElement('p', accountText(language, 'reconcile')));
+    if (state.billing_visible === true) host.append(accountLink(accountText(language, 'billingLink'), '#facturacion', 'account-link account-billing-link'));
     return;
   }
   const baseModules = accountModuleLabels(accountPlanDescriptions.esencial.modules, language);
@@ -290,6 +297,7 @@ function bindSubscriptionAdmin() {
       if (!currentPermissionsLoaded || !hasPermission('system.configure')) throw new Error('SUBSCRIPTION_FORBIDDEN');
       // A fresh read catches obvious capacity conflicts. The database still needs an atomic downgrade guard.
       const fresh = await loadSubscription();
+      if (typeof instituvaCommercialContext === 'undefined' || !instituvaCommercialContext.accountMatches(fresh)) throw new Error('SUBSCRIPTION_CATALOG_MISMATCH');
       const contracted = fresh.catalog?.find(item => item.code === selected);
       if (!contracted || !Object.hasOwn(accountPlanDescriptions, selected)) throw new Error('SUBSCRIPTION_PLAN_UNKNOWN');
       const expected = accountPlanDescriptions[selected];

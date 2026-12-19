@@ -23,10 +23,10 @@ function setup() {
   const document={createElement:t=>new Element(t),querySelector:q=>{if(!nodes.has(q)) nodes.set(q,new Element('div'));return nodes.get(q);},addEventListener(n,f){this[n]=f;}};
   const location={hash:''}, permissions={allowed:true};
   const context=vm.createContext({document,location,hasPermission:()=>permissions.allowed,currentPermissionsLoaded:true,window:{addEventListener(){}},supabasePost:async(...args)=>{calls.push(args);return {};},Intl,setTimeout});
-  vm.runInContext(read('js/i18n.js')+'\n'+manifest+'\n'+script,context);
+  vm.runInContext(read('js/i18n.js')+'\n'+manifest+'\n'+read('js/commercial-context-guard.js')+'\n'+script,context);
   const render=state=>{context.testState=state;vm.runInContext('renderSubscription(testState)',context);};
-  const catalog=JSON.parse(manifest.slice(manifest.indexOf(' = ')+3).trim().slice(0,-1)).plans.map(p=>({code:p.code,display_name:p.labels.es.name,monthly_amount_cents:p.monthlyCents,employee_limit:p.employeeLimit,currency:'USD'}));
-  const state={catalog,status:'legacy_access',plan_code:null,active_employees:9,hiring_allowed:true};
+  const catalog=JSON.parse(manifest.slice(manifest.indexOf(' = ')+3).trim().slice(0,-1)).plans.map(p=>({code:p.code,display_name:p.labels.es.name,monthly_amount_cents:p.monthlyCents,employee_limit:p.employeeLimit,currency:'USD',modules:[...p.modules]}));
+  const state={catalog,catalog_version:'2026-12-11.1',status:'legacy_access',plan_code:null,active_employees:9,hiring_allowed:true};
   return {document,location,permissions,calls,render,state,host:document.querySelector('#subscription-state')};
 }
 test('legacy is not falsely active; actual plan shaded; counts from server',()=>{
@@ -119,4 +119,13 @@ test('contracted plan uses the selected language on account and billing',()=>{
     assert.match(host.textContent,/Professional/);
     assert.doesNotMatch(host.textContent,/Profesional/);
   }
+});
+
+test('Account rejects absent version, missing module list or unapproved candidate, while authorized invoice view remains available',()=>{
+ const {render,state,host,location}=setup();
+ for(const bad of [{...state,catalog_version:undefined},{...state,catalog_version:'2026-12-12.candidate.1'},{...state,catalog:state.catalog.map(p=>({...p,modules:undefined}))},{...state,catalog:[state.catalog[0],state.catalog[0],state.catalog[2]]}]){
+  location.hash='';render(bad);assert.match(host.textContent,/requiere conciliación/);assert.equal(flatten(host).filter(e=>e.tag==='article').length,0);
+  location.hash='#esencial';render(bad);assert.match(host.textContent,/requiere conciliación/);assert.ok(!flatten(host).some(e=>e.className==='account-features'));
+  location.hash='#facturacion';render({...bad,billing_visible:true,invoices:[]});assert.match(host.textContent,/No hay facturas institucionales registradas/);
+ }
 });

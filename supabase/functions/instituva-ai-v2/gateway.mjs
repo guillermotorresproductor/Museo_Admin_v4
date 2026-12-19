@@ -165,6 +165,8 @@ function approvedPath(path,role,action){
 }
 export async function readRepository(arg,actor,fetcher=fetch){
   if(!allowedObject(arg)||!["list","read"].includes(arg.operation))throw Error("INVALID_QUERY");
+  // Contracted institutions may consult only the existing curated collective knowledge source, not arbitrary pilot documentation.
+  if(actor.contractBound===true && actor.role!=="instituva_support" && !(arg.path==="docs/instituva-ai/knowledge"||arg.path?.startsWith("docs/instituva-ai/knowledge/")))throw Error("FORBIDDEN");
   const encoded=approvedPath(arg.path,actor.role,arg.operation);
   const url="https://api.github.com/repos/"+OWNER+"/"+REPO+"/contents/"+encoded+"?ref=main";
   const res=await fetcher(url,{headers:{Accept:"application/vnd.github+json"},signal:AbortSignal.timeout(9000)});

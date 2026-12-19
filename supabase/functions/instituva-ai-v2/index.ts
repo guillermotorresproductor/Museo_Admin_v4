@@ -1,5 +1,6 @@
 import {createClient} from "npm:@supabase/supabase-js@2";
 import {corsHeaders} from "../_shared/security.ts";
+import {instituvaCommercialContext} from "../_shared/commercial-context-guard.mjs";
 import {verifyActor} from "./catalog.mjs";
 import {createRpcReader} from "./reader.mjs";
 import {answerQuestion} from "./agent.mjs";
@@ -46,14 +47,15 @@ Deno.serve(async(req:Request)=>{
     if(staffError||!Array.isArray(staff)||staff.length!==1)throw Error("FORBIDDEN");
     return verifyActor(profile,staff[0],user.id);
   })();
-  const stageHost=url==="https://lonpdmxdvbxuagqxztig.supabase.co";
-  const pilotMuseum="00000000-0000-0000-0000-000000000001";
-  // Production rollout is pinned to the one authorized museum, never all tenants.
-  const prodMuseum="a1f597f7-44a2-44b2-9214-93364c2a12ff";
-  const prodHost=url==="https://kfokfjngozgcwjpzxcsu.supabase.co";
-  const enabled=actor.role==="instituva_support" || (stageHost&&actor.museumId===pilotMuseum)||
-    (prodHost&&actor.museumId===prodMuseum);
-  if(!enabled)throw Error("NOT_ENABLED");
+  // Institution eligibility is authoritative in SQL; do not infer it from hostname or user metadata.
+  const assertLiveAccess=async()=>{
+    const {data:access,error}=await client.rpc("instituva_ai_access");
+    if(error||!access||access.read_only!==true||access.user_id!==actor.userId||
+      access.museum_id!==actor.museumId||access.role!==actor.role||
+      typeof access.scope_fingerprint!=="string"||! /^[0-9a-f]{64}$/.test(access.scope_fingerprint))throw Error("FORBIDDEN");
+    return access;
+  };
+  const initialAccess=await assertLiveAccess();
   // Authenticated RPC executes as the exclusive NOLOGIN read-only SQL role.
   // No service key, database administrator credential, writes or direct table bypass.
   const reader=createRpcReader(client,actor);
@@ -89,24 +91,20 @@ Deno.serve(async(req:Request)=>{
   const secret=Deno.env.get("INSTITUVA_AI_MEMORY_SECRET")||apiKey;
   if(!secret)throw Error("NOT_CONFIGURED");
   const hash=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(
-    "instituva-ai-v2-memory-readonly-20261203|"+secret));
+    "instituva-ai-v2-memory-scope-v2|"+secret+"|"+initialAccess.scope_fingerprint));
   const memoryKey=btoa(String.fromCharCode(...new Uint8Array(hash)))
     .replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
-  const {data:commercialRaw}=await client.rpc("instituva_ai_account_context");
-  const disclosed=commercialRaw?.commercial_disclosed===true;
-  const commercial=commercialRaw&&commercialRaw.read_only===true?{
-    read_only:true,language:commercialRaw.language,catalog_version:commercialRaw.catalog_version,
-    plans:commercialRaw.plans,commercial_disclosed:disclosed,
-    museum_plan_code:disclosed?commercialRaw.museum_plan_code:null,
-    museum_status:disclosed?commercialRaw.museum_status:null
-  }:null;
+  const {data:commercialRaw,error:commercialError}=await client.rpc("instituva_ai_account_context");
+  const commercial=commercialError?null:instituvaCommercialContext.normalizeAi(commercialRaw);
   const answer=await answerQuestion({
    question:prompt,
-   historyToken:typeof token==="string"?token:null,actor,client,reader,
+   historyToken:typeof token==="string"?token:null,actor:{...actor,contractBound:initialAccess.contract_bound===true},client,reader,
    apiKey,
    memoryKey,
    commercial:commercial&&commercial.read_only===true?commercial:null
   });
+  const finalAccess=await assertLiveAccess(); // Discard results when the authorization scope changes mid-turn.
+  if(finalAccess.scope_fingerprint!==initialAccess.scope_fingerprint)throw Error("FORBIDDEN");
   // Legacy chatbox staging contract: the already-published UI requires these fields.
   // This adapter changes no records or UI and never claims an operational action.
   const supported=new Set(["product","attendance","finance","collections","inventory",
