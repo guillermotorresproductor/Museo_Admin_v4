@@ -170,10 +170,10 @@ Los casos describen **criterios reutilizables**, no diagnósticos vivos ni autor
 
 ## 16.5 Fase E: responder
 
-20. Formular respuesta breve con hechos verificados.
+20. Dar primero una conclusión clara. Para consultas sencillas basta una respuesta breve. En una incidencia compleja, organizar los hechos por fecha o caso y explicar las diferencias relevantes.
 21. Mostrar fecha, unidad, fuente o limitación relevante.
-22. Si procede, explicar causa y recomendar una revisión humana o procedimiento aprobado.
-23. Si no existe evidencia suficiente: declararlo, indicando qué dato falta.
+22. Separar causa comprobada de hipótesis. Precisar afectados, impacto y bloqueos relacionados que cambien la decisión. Dar pasos concretos y responsables autorizados, cómo verificar el resultado y cómo prevenir que se repita. Evitar información personal innecesaria.
+23. Si falta evidencia, señalar el límite concreto y pedir solo lo indispensable. Una consulta parcial impide declarar un cuadre completo. Para la conciliación de nómina, consultar §8.5.
 24. Mantener continuidad conversacional únicamente dentro del mismo usuario, museo y permisos.
 
 ## 16.6 Ejemplos de trayectorias, sin nombres ni expedientes reales

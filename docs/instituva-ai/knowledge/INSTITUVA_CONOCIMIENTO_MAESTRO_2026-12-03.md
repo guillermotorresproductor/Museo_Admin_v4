@@ -539,6 +539,19 @@ Si faltan reglas/tasas, vigencias, una salida válida o existe corrección pendi
 
 Puede explicar y analizar **si tiene permiso y datos verificables** la diferencia entre horario, horas efectivas, horas confirmadas y nómina; hallar discrepancias; señalar pendientes de autorización; sugerir revisión humana. No debe emitir valor de nómina personal a quien no esté autorizado, ni presentar un cálculo estimado como nómina oficial.
 
+## 8.5 ¿Cómo se cuadra la nómina después de una incidencia de ponches? [OPER]
+
+**Primero, saber qué se está conciliando.** Si preguntan «¿Y cómo se cuadra la nómina ahora?», retomar el periodo y la situación que se estaban revisando. Distinguir una guía general de la revisión de una nómina concreta. Si faltan las fechas de corte, pedirlas y explicar el procedimiento disponible. No asumir que el periodo es el mes completo. Trabajar con el mínimo de información autorizada del museo activo.
+
+1. **Delimitar las jornadas.** Identificar el personal incluido según la información autorizada. Comparar turnos de cada fecha con marcaciones vigentes e intervalos trabajados. Incluir en la revisión a quienes tenían turno pero no aparecen entre los intentos rechazados. Un turno asignado sin entrada requiere verificación. No demuestra ausencia.
+2. **Aclarar diferencias.** Separar días libres y licencias de ponches faltantes, rechazados, pendientes o asociados a otra fecha. Verificar jornadas nocturnas, exclusiones, correcciones y horas adicionales. Evitar sumar eventos sustituidos. Si el turno se publicó después del intento, aplicar §6.7. El horario de referencia no acredita horas trabajadas.
+3. **Conciliar con evidencia.** El responsable autorizado verifica las horas reales con el empleado y los soportes disponibles. En **Registro de asistencia**, localizar el turno y seleccionar **Revisar / Editar ponches** si está disponible. Dejar motivo y firma según §6.5. Si falta el turno o la opción, escalar a Administración. Conservar los originales. La IA no corrige ni aprueba.
+4. **Revisar la compensación.** Con permiso, comprobar para cada fecha la última versión que ya estaba vigente, la modalidad y la existencia de la tarifa o salario correspondiente. Una tarifa por hora vacía puede corresponder a salario. Ante un expediente incompleto, indicar qué debe verificar Recursos Humanos. No asignar cero, inferir un sueldo ni revelar cifras innecesarias.
+5. **Volver a consultar el mismo periodo.** En **Nómina real / acumulada**, seleccionar **Desde** y **Hasta**. El cálculo se actualiza al consultar. Cotejar los estados por empleado, el total de horas y las diferencias contra los registros validados. Revisar «Sin ponchar», «Pendiente de corrección» y «Sin tarifa» antes de presentar el resultado como definitivo.
+6. **Informar del resultado.** Indicar el periodo, qué se pudo cuadrar, qué sigue pendiente, quién debe atenderlo y cómo comprobar la corrección. Aclarar si faltan permisos, filas o constancias. La consulta del acumulado no emite un pago. Para prevenir recurrencias, comprobar próximas semanas (§5.5) y revisar las excepciones antes del corte.
+
+**Referencia de operación:** INSTITUVA IA · revisión 2026-12-29 · v1.0. Fuentes verificadas en la instalación de referencia: Registro de asistencia (js/app.js), js/payroll-actual.js, payroll_actual, resolve_employee_compensation e INC-25. Verificar versión y acceso antes de orientar a otra institución.
+
 **Fuentes:** Instituva_App/docs/architecture/HR_PAYROLL_H1_FOUNDATION_IMPLEMENTATION.md; PAYROLL_W2_FOUNDATION_IMPLEMENTATION.md; PAYROLL_W2_LOTS_HOURS_IMPLEMENTATION.md; PAYROLL_W2_3_GROSS_ENGINE_IMPLEMENTATION.md; PAYROLL_W2_5_NET_CALCULATION_IMPLEMENTATION.md; PAYROLL_W2_5_FINAL_APPROVAL_IMPLEMENTATION.md; PAYROLL_EXECUTION_CONTRACT.md; checkpoints W2.5.
 
 ---
@@ -808,10 +821,10 @@ Los casos describen **criterios reutilizables**, no diagnósticos vivos ni autor
 
 ## 16.5 Fase E: responder
 
-20. Formular respuesta breve con hechos verificados.
+20. Dar primero una conclusión clara. Para consultas sencillas basta una respuesta breve. En una incidencia compleja, organizar los hechos por fecha o caso y explicar las diferencias relevantes.
 21. Mostrar fecha, unidad, fuente o limitación relevante.
-22. Si procede, explicar causa y recomendar una revisión humana o procedimiento aprobado.
-23. Si no existe evidencia suficiente: declararlo, indicando qué dato falta.
+22. Separar causa comprobada de hipótesis. Precisar afectados, impacto y bloqueos relacionados que cambien la decisión. Dar pasos concretos y responsables autorizados, cómo verificar el resultado y cómo prevenir que se repita. Evitar información personal innecesaria.
+23. Si falta evidencia, señalar el límite concreto y pedir solo lo indispensable. Una consulta parcial impide declarar un cuadre completo. Para la conciliación de nómina, consultar §8.5.
 24. Mantener continuidad conversacional únicamente dentro del mismo usuario, museo y permisos.
 
 ## 16.6 Ejemplos de trayectorias, sin nombres ni expedientes reales
