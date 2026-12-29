@@ -123,6 +123,9 @@ Un nuevo evento correctivo no borra la evidencia original. Para investigar una d
 | INC-22 | Falta perfil asociado | Empleado existe sin cuenta Auth enlazada | Revisar ambas entidades y vigencia | Duplicar usuario/empleado |
 | INC-23 | Solicitud de día libre «aprobada» no aparece | Solicitud, decisión y horario son objetos distintos | Consultar estado, aprobador y turno | Inferir cambios en nómina |
 | INC-24 | Chat conserva un contexto incorrecto | Historial no autorizado o fechas ambiguas | Revalidar identidad, museo, rol y fecha cada turno | Reutilizar permisos del turno anterior |
+| INC-25 | No puedo ponchar al terminar el calendario inicial | Faltó un turno aplicable. Un periodo de prueba coincidente no demuestra bloqueo automático. | Revisar turno e intento a la fecha, conciliar recibos y verificar ocho semanas de cobertura (§5.5 y §6.7) | Inventar horas, deducir ausencia o duplicar turnos |
+
+**INC-25 · Horarios y Asistencia · v1.0 · 2026-12-29 [OPER].** Incorporación solicitada por la Dirección de INSTITUVA. Caso desidentificado. Fuentes de verificación en la instalación de referencia: versiones de base de datos `20261229143928` y `20261229144029`, bitácora de generación y ensayos aislados de renovación sin duplicados, presencia, secuencia, recibos y turno anterior cerrado. Confirmar en cada museo la configuración efectiva y la cobertura antes de atribuirle este diagnóstico.
 
 Los casos describen **criterios reutilizables**, no diagnósticos vivos ni autorización para corregir. Un síntoma similar puede tener causa distinta.
 
