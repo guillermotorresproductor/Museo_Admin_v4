@@ -58,7 +58,7 @@ Tablas conceptuales de investigación:
 - Se preserva el evento original; una corrección crea un evento relacionado.
 - Motivo, solicitante, aprobador, fecha y rastro de auditoría son indispensables.
 - No se permite aprobar la propia solicitud.
-- En el Museo, decisión operacional reciente: solo Administrador General y Director Ejecutivo corrigen ponches, sujeta a permiso efectivo específico.
+- En la versión revisada, Administrador General, Director Ejecutivo y Gerente Administrativo pueden corregir ponches ajenos con permiso efectivo de corrección y registro del rol responsable. Gestionar horarios por sí solo no concede ese permiso. [OPER · INC-25]
 - Un error histórico no se «arregla» inventando horas ni reutilizando la salida de un turno futuro.
 - Una alerta sobre una jornada abierta requiere comprobar la secuencia real antes de deducir su causa.
 - La IA explica y recomienda; jamás emite una corrección.
@@ -69,6 +69,24 @@ Tablas conceptuales de investigación:
 - La política administrativa comunicada de 40 horas semanales no sustituye requisitos legales o reglas de clasificación del módulo de nómina.
 - Una entrada temprana o una salida tardía conserva su hora real, pero no constituye por sí sola aprobación de trabajo adicional.
 - La nómina se reconcilia contra tiempo aprobado, compensación efectiva, clasificación legal y versiones del lote.
+
+## 6.7 «No pude ponchar porque no tenía horario» [OPER · INC-25]
+
+**Diagnóstico.** Con permisos del museo activo, contrastar la fecha y hora locales del intento con el turno que estaba publicado en ese momento, los eventos vigentes y la jornada. Un turno añadido después puede aparecer hoy aunque faltara al ponchar. Revisar también si hay una jornada abierta o un turno nocturno. Si el botón no aparece, comprobar si se está mostrando un turno ya cerrado del día anterior. Ver §5.5 para restablecer la programación.
+
+| Evidencia | Interpretación y respuesta |
+| --- | --- |
+| `NO_ASSIGNED_SHIFT` | El sistema no encontró un turno aplicable. En el flujo anterior podía rechazar antes de validar la ubicación. El intento por sí solo no acredita presencia, ausencia ni horas trabajadas. |
+| `UNSCHEDULED_REVIEW` | Se conservó un recibo sin turno con la hora del servidor. Está pendiente de revisión aunque el intento figure como aceptado. No genera por sí mismo una jornada ni horas aprobadas. |
+| Rechazo de presencia, ventana de entrada o secuencia | Revisar el motivo concreto, la ubicación autorizada, la hora permitida o el último evento. Evitar atribuir todos los rechazos a la falta de horario. |
+
+**Qué hacer ahora.** Si la jornada corresponde, revisar Mi Espacio y registrar la marcación desde el perímetro autorizado con la ubicación habilitada. Donde esté activo el mecanismo de recibos, se mantienen los controles de identidad, presencia y secuencia. Ante un recibo pendiente, continuar las siguientes marcaciones en orden, sin repetir la entrada. Se registra la evidencia, se abre una incidencia si falta y se avisa a los responsables autorizados. Un recibo en día libre tampoco autoriza trabajo adicional.
+
+**Cómo conciliar.** Si ya hubo un rechazo o falta el recibo, comunicar fecha, hora aproximada y mensaje al Gerente Administrativo. El responsable verifica los intentos, los eventos y la evidencia independiente de la jornada. Si procede una corrección, aplicar §6.5 con motivo, autorización y bitácora. Nunca convertir intentos repetidos en horas ni reconstruir una salida a partir del horario previsto. INSTITUVA IA orienta y consulta dentro de los permisos disponibles. Si falta evidencia, indicarlo expresamente.
+
+**Respuesta breve cuando consta el recibo.** «Tu marcación quedó registrada para revisión porque no había un turno asignado. No necesitas repetirla. Continúa con los demás ponches y comunícalo al Gerente Administrativo para que revise tu jornada».
+
+**Referencia:** INC-25 v1.0 · 2026-12-29 · §15.3.
 
 **Fuentes:** Museo_Admin_v4/docs/architecture/10_ATTENDANCE_BUSINESS_RULES.md; tests/attendance-historical-correction-future-open.test.cjs; supabase/functions/instituva-ai-assistant/attendance-event-corrections.ts; product-knowledge.ts; incident-runbooks.ts; Instituva_App/docs/attendance/auto-close-lunch-absence-validation-20261106.md [experimental].
 

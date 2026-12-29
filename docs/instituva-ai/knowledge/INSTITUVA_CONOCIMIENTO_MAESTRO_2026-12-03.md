@@ -254,7 +254,7 @@ Las delegaciones deben ser explícitas, delimitadas por tipo de asunto, organiza
 
 - Jornada ordinaria de referencia: 8 horas de trabajo, 40 semanales y 1 hora de almuerzo; las jornadas variables requieren el turno realmente asignado.
 - Director Ejecutivo: se ha comunicado como **no sujeto a registro de ponche**; verificar attendance_required o política vigente antes de responder sobre su ausencia de marcaciones.
-- Corrección de ponches: decisión operacional comunicada que reserva la facultad a Administrador General y Director Ejecutivo; confirmar permiso actual en la aplicación.
+- Corrección de ponches [OPER · INC-25]: Administrador General, Director Ejecutivo y Gerente Administrativo con permiso efectivo. Nadie corrige sus propios ponches. Ver §6.5.
 - Solicitudes de días libres: revisión por Gerente Administrativo, Director Ejecutivo o Administrador General según permisos, sin autoaprobación.
 - Los supervisores no tienen privilegios inherentes solo por ocupar un puesto; se necesita autorización efectiva.
 - El nombramiento, baja laboral, cambio de perfil, cancelación de una cuenta y revocación de invitación son actos distintos; conservar trazabilidad histórica.
@@ -330,6 +330,20 @@ No declarar que todos los borradores semanales ya poseen publicación atómica: 
 
 Si «el turno no aparece»: identificar entorno, empleado autorizado, semana y estado del turno. Consultar source list_my_assigned_shifts y estatus de employee_shifts. Distinguir borrador, turno futuro, cancelado, fallos de carga y permisos. Un fallo de red no significa que el empleado carezca de horario.
 
+## 5.5 Cuando termina la programación inicial [OPER · INC-25]
+
+**¿Por qué dejó de aparecer mi horario?** Una programación con fecha de fin puede agotarse sin que se publique el siguiente bloque. En el caso revisado, la configuración inicial coincidía, según la Dirección, con un periodo de prueba de tres meses. La causa técnica comprobada fue la falta de un turno aplicable al intentar ponchar. No hay fundamento para afirmar que cumplir tres meses bloquee automáticamente al empleado. Verificar por separado la política local, el último turno publicado y la continuidad del calendario.
+
+**Cómo resolverlo.** Consultar la fecha en **Mi Espacio → Horarios** desde el teléfono o la computadora. Si falta un día laborable, comunicar la fecha y el mensaje al Gerente Administrativo. Antes de completar los turnos faltantes, comprobar días libres, licencias, turnos nocturnos, cambios individuales y semanas en borrador. Pueden gestionar horarios el Administrador General, el Director Ejecutivo y el Gerente Administrativo con permiso efectivo y sin autoedición. Confirmar la publicación en Mi Espacio y la bitácora. Para intentos previos, aplicar §6.7.
+
+**Cómo prevenirlo.** En instituciones con renovación habilitada, la tarea diaria completa el resto de la semana y ocho semanas completas siguientes para el personal inscrito, activo y sujeto a ponche. Al dar de alta a alguien, confirmar su incorporación a la renovación. Antes de vencer un periodo, comprobar la cobertura real por persona y fecha, la última ejecución y la vigencia de la autorización. Si falta acceso a la ejecución, pedir su verificación a soporte.
+
+- El horario de referencia de lunes a viernes de 8:00 a. m. a 5:00 p. m. con una hora de almuerzo equivale a ocho horas netas diarias y cuarenta en una semana ordinaria. Verificar la configuración y las excepciones de cada institución.
+- La generación respeta turnos existentes, días libres, días institucionales, licencias pendientes o aprobadas y el límite semanal. Omite semanas en borrador o publicadas. Revisar manualmente los huecos en esas semanas y ajustar por la vía autorizada las excepciones aprobadas después de generar los turnos.
+- Al validar una renovación, comprobar que no haya duplicados, que se conserven los cambios manuales y que no se creen ponches ni jornadas.
+
+**Referencia:** INC-25 v1.0 · 2026-12-29 · §15.3.
+
 **Fuentes:** Museo_Admin_v4/docs/HORARIOS_AUDITORIA_20261027.md; HORARIOS_CRITERIOS_ACEPTACION.md; HORARIOS_PUBLICACION_TRANSACCIONAL.md [DISEÑO]; HORARIOS_VALIDACION_NO_GO_20261027.md; INSTITUVA_V4.1_BASELINE.md.
 
 ---
@@ -390,7 +404,7 @@ Tablas conceptuales de investigación:
 - Se preserva el evento original; una corrección crea un evento relacionado.
 - Motivo, solicitante, aprobador, fecha y rastro de auditoría son indispensables.
 - No se permite aprobar la propia solicitud.
-- En el Museo, decisión operacional reciente: solo Administrador General y Director Ejecutivo corrigen ponches, sujeta a permiso efectivo específico.
+- En la versión revisada, Administrador General, Director Ejecutivo y Gerente Administrativo pueden corregir ponches ajenos con permiso efectivo de corrección y registro del rol responsable. Gestionar horarios por sí solo no concede ese permiso. [OPER · INC-25]
 - Un error histórico no se «arregla» inventando horas ni reutilizando la salida de un turno futuro.
 - Una alerta sobre una jornada abierta requiere comprobar la secuencia real antes de deducir su causa.
 - La IA explica y recomienda; jamás emite una corrección.
@@ -401,6 +415,24 @@ Tablas conceptuales de investigación:
 - La política administrativa comunicada de 40 horas semanales no sustituye requisitos legales o reglas de clasificación del módulo de nómina.
 - Una entrada temprana o una salida tardía conserva su hora real, pero no constituye por sí sola aprobación de trabajo adicional.
 - La nómina se reconcilia contra tiempo aprobado, compensación efectiva, clasificación legal y versiones del lote.
+
+## 6.7 «No pude ponchar porque no tenía horario» [OPER · INC-25]
+
+**Diagnóstico.** Con permisos del museo activo, contrastar la fecha y hora locales del intento con el turno que estaba publicado en ese momento, los eventos vigentes y la jornada. Un turno añadido después puede aparecer hoy aunque faltara al ponchar. Revisar también si hay una jornada abierta o un turno nocturno. Si el botón no aparece, comprobar si se está mostrando un turno ya cerrado del día anterior. Ver §5.5 para restablecer la programación.
+
+| Evidencia | Interpretación y respuesta |
+| --- | --- |
+| `NO_ASSIGNED_SHIFT` | El sistema no encontró un turno aplicable. En el flujo anterior podía rechazar antes de validar la ubicación. El intento por sí solo no acredita presencia, ausencia ni horas trabajadas. |
+| `UNSCHEDULED_REVIEW` | Se conservó un recibo sin turno con la hora del servidor. Está pendiente de revisión aunque el intento figure como aceptado. No genera por sí mismo una jornada ni horas aprobadas. |
+| Rechazo de presencia, ventana de entrada o secuencia | Revisar el motivo concreto, la ubicación autorizada, la hora permitida o el último evento. Evitar atribuir todos los rechazos a la falta de horario. |
+
+**Qué hacer ahora.** Si la jornada corresponde, revisar Mi Espacio y registrar la marcación desde el perímetro autorizado con la ubicación habilitada. Donde esté activo el mecanismo de recibos, se mantienen los controles de identidad, presencia y secuencia. Ante un recibo pendiente, continuar las siguientes marcaciones en orden, sin repetir la entrada. Se registra la evidencia, se abre una incidencia si falta y se avisa a los responsables autorizados. Un recibo en día libre tampoco autoriza trabajo adicional.
+
+**Cómo conciliar.** Si ya hubo un rechazo o falta el recibo, comunicar fecha, hora aproximada y mensaje al Gerente Administrativo. El responsable verifica los intentos, los eventos y la evidencia independiente de la jornada. Si procede una corrección, aplicar §6.5 con motivo, autorización y bitácora. Nunca convertir intentos repetidos en horas ni reconstruir una salida a partir del horario previsto. INSTITUVA IA orienta y consulta dentro de los permisos disponibles. Si falta evidencia, indicarlo expresamente.
+
+**Respuesta breve cuando consta el recibo.** «Tu marcación quedó registrada para revisión porque no había un turno asignado. No necesitas repetirla. Continúa con los demás ponches y comunícalo al Gerente Administrativo para que revise tu jornada».
+
+**Referencia:** INC-25 v1.0 · 2026-12-29 · §15.3.
 
 **Fuentes:** Museo_Admin_v4/docs/architecture/10_ATTENDANCE_BUSINESS_RULES.md; tests/attendance-historical-correction-future-open.test.cjs; supabase/functions/instituva-ai-assistant/attendance-event-corrections.ts; product-knowledge.ts; incident-runbooks.ts; Instituva_App/docs/attendance/auto-close-lunch-absence-validation-20261106.md [experimental].
 
@@ -729,6 +761,9 @@ Un nuevo evento correctivo no borra la evidencia original. Para investigar una d
 | INC-22 | Falta perfil asociado | Empleado existe sin cuenta Auth enlazada | Revisar ambas entidades y vigencia | Duplicar usuario/empleado |
 | INC-23 | Solicitud de día libre «aprobada» no aparece | Solicitud, decisión y horario son objetos distintos | Consultar estado, aprobador y turno | Inferir cambios en nómina |
 | INC-24 | Chat conserva un contexto incorrecto | Historial no autorizado o fechas ambiguas | Revalidar identidad, museo, rol y fecha cada turno | Reutilizar permisos del turno anterior |
+| INC-25 | No puedo ponchar al terminar el calendario inicial | Faltó un turno aplicable. Un periodo de prueba coincidente no demuestra bloqueo automático. | Revisar turno e intento a la fecha, conciliar recibos y verificar ocho semanas de cobertura (§5.5 y §6.7) | Inventar horas, deducir ausencia o duplicar turnos |
+
+**INC-25 · Horarios y Asistencia · v1.0 · 2026-12-29 [OPER].** Incorporación solicitada por la Dirección de INSTITUVA. Caso desidentificado. Fuentes de verificación en la instalación de referencia: versiones de base de datos `20261229143928` y `20261229144029`, bitácora de generación y ensayos aislados de renovación sin duplicados, presencia, secuencia, recibos y turno anterior cerrado. Confirmar en cada museo la configuración efectiva y la cobertura antes de atribuirle este diagnóstico.
 
 Los casos describen **criterios reutilizables**, no diagnósticos vivos ni autorización para corregir. Un síntoma similar puede tener causa distinta.
 

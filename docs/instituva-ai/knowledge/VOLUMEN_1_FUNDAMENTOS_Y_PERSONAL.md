@@ -249,7 +249,7 @@ Las delegaciones deben ser explícitas, delimitadas por tipo de asunto, organiza
 
 - Jornada ordinaria de referencia: 8 horas de trabajo, 40 semanales y 1 hora de almuerzo; las jornadas variables requieren el turno realmente asignado.
 - Director Ejecutivo: se ha comunicado como **no sujeto a registro de ponche**; verificar attendance_required o política vigente antes de responder sobre su ausencia de marcaciones.
-- Corrección de ponches: decisión operacional comunicada que reserva la facultad a Administrador General y Director Ejecutivo; confirmar permiso actual en la aplicación.
+- Corrección de ponches [OPER · INC-25]: Administrador General, Director Ejecutivo y Gerente Administrativo con permiso efectivo. Nadie corrige sus propios ponches. Ver §6.5.
 - Solicitudes de días libres: revisión por Gerente Administrativo, Director Ejecutivo o Administrador General según permisos, sin autoaprobación.
 - Los supervisores no tienen privilegios inherentes solo por ocupar un puesto; se necesita autorización efectiva.
 - El nombramiento, baja laboral, cambio de perfil, cancelación de una cuenta y revocación de invitación son actos distintos; conservar trazabilidad histórica.
@@ -324,6 +324,20 @@ No declarar que todos los borradores semanales ya poseen publicación atómica: 
 ## 5.4 Investigación ante incidencias
 
 Si «el turno no aparece»: identificar entorno, empleado autorizado, semana y estado del turno. Consultar source list_my_assigned_shifts y estatus de employee_shifts. Distinguir borrador, turno futuro, cancelado, fallos de carga y permisos. Un fallo de red no significa que el empleado carezca de horario.
+
+## 5.5 Cuando termina la programación inicial [OPER · INC-25]
+
+**¿Por qué dejó de aparecer mi horario?** Una programación con fecha de fin puede agotarse sin que se publique el siguiente bloque. En el caso revisado, la configuración inicial coincidía, según la Dirección, con un periodo de prueba de tres meses. La causa técnica comprobada fue la falta de un turno aplicable al intentar ponchar. No hay fundamento para afirmar que cumplir tres meses bloquee automáticamente al empleado. Verificar por separado la política local, el último turno publicado y la continuidad del calendario.
+
+**Cómo resolverlo.** Consultar la fecha en **Mi Espacio → Horarios** desde el teléfono o la computadora. Si falta un día laborable, comunicar la fecha y el mensaje al Gerente Administrativo. Antes de completar los turnos faltantes, comprobar días libres, licencias, turnos nocturnos, cambios individuales y semanas en borrador. Pueden gestionar horarios el Administrador General, el Director Ejecutivo y el Gerente Administrativo con permiso efectivo y sin autoedición. Confirmar la publicación en Mi Espacio y la bitácora. Para intentos previos, aplicar §6.7.
+
+**Cómo prevenirlo.** En instituciones con renovación habilitada, la tarea diaria completa el resto de la semana y ocho semanas completas siguientes para el personal inscrito, activo y sujeto a ponche. Al dar de alta a alguien, confirmar su incorporación a la renovación. Antes de vencer un periodo, comprobar la cobertura real por persona y fecha, la última ejecución y la vigencia de la autorización. Si falta acceso a la ejecución, pedir su verificación a soporte.
+
+- El horario de referencia de lunes a viernes de 8:00 a. m. a 5:00 p. m. con una hora de almuerzo equivale a ocho horas netas diarias y cuarenta en una semana ordinaria. Verificar la configuración y las excepciones de cada institución.
+- La generación respeta turnos existentes, días libres, días institucionales, licencias pendientes o aprobadas y el límite semanal. Omite semanas en borrador o publicadas. Revisar manualmente los huecos en esas semanas y ajustar por la vía autorizada las excepciones aprobadas después de generar los turnos.
+- Al validar una renovación, comprobar que no haya duplicados, que se conserven los cambios manuales y que no se creen ponches ni jornadas.
+
+**Referencia:** INC-25 v1.0 · 2026-12-29 · §15.3.
 
 **Fuentes:** Museo_Admin_v4/docs/HORARIOS_AUDITORIA_20261027.md; HORARIOS_CRITERIOS_ACEPTACION.md; HORARIOS_PUBLICACION_TRANSACCIONAL.md [DISEÑO]; HORARIOS_VALIDACION_NO_GO_20261027.md; INSTITUVA_V4.1_BASELINE.md.
 
